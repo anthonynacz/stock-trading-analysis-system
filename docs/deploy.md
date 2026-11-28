@@ -67,6 +67,12 @@ takes the database password from it; without it `docker compose` stops with
 `JWT_HS256_SECRET` signs login tokens: generate it with `openssl rand -hex 32`; replacing it only signs
 everyone out (tokens last an hour).
 
+**MarketData (optional, the radar's real-time option chains):** add `MARKETDATA_TOKEN=<token>` to `.env`, then
+run the `radar` request (`scripts/deploy.sh radar`): `up -d` recreates the container because its environment
+changed (`docker compose restart` would keep the old environment). Removing the line and doing the same switches
+back to Yahoo. Use the token from this server only: a request from another IP address blocks the account for
+5 minutes. Check it in Scanner health on the radar page ("Option quotes", "MarketData credits").
+
 ## Password gate
 
 The `gate` service (Caddy, `gate/Caddyfile`) serves the whole site over HTTPS behind one username and

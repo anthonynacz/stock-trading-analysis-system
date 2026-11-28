@@ -171,7 +171,8 @@ export default function OptionFilterBar({
             </label>
           </div>
           <p className="text-[10.5px] text-text-secondary leading-snug">
-            Option data are Yahoo quotes (delayed), refreshed after each scan for the stocks on the radar and warming up,
+            Option data are MarketData quotes when a feed is set up (real-time), else Yahoo quotes (about 15 minutes
+            delayed; marked on each row while MarketData is on), refreshed after each scan for the stocks on the radar and warming up,
             using the first expiry at least 7 days out. Filters hide stocks without option data yet. Information for your
             own analysis, not a recommendation.
           </p>

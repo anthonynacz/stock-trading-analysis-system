@@ -425,6 +425,18 @@ class RadarStore:
         with self.engine.begin() as conn:
             self._put_runtime(conn, _now(), extended=doc)
 
+    # ------------------------------------------------------------ MarketData option feed (radar/marketdata.py)
+
+    def get_option_feed(self) -> dict | None:
+        """The MarketData budget, breakers and last-refresh counters, or None (no token, or never run)."""
+        with self.engine.connect() as conn:
+            doc = conn.execute(select(_RUNTIME.c.option_feed).where(_RUNTIME.c.id == SINGLETON_ID)).scalar()
+        return doc if isinstance(doc, dict) else None
+
+    def put_option_feed(self, doc: dict) -> None:
+        with self.engine.begin() as conn:
+            self._put_runtime(conn, _now(), option_feed=doc)
+
     # ------------------------------------------------------------ option metrics (radar/options.py)
 
     def put_option_metrics(self, metrics: dict[str, dict], as_of: datetime, keep_days: int = 7) -> None:

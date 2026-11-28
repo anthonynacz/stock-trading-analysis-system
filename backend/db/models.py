@@ -953,7 +953,8 @@ class RadarRuntime(Base):
     `scan_request` is the latest "Scan now" request from the radar page
     (POST /api/radar/scan writes it pending, the worker runs it and records
     the outcome). `settings` holds the scan sensitivity levels set from the
-    radar page (PUT /api/radar/settings).
+    radar page (PUT /api/radar/settings). `option_feed` is the MarketData
+    option-chain budget and counters (radar/marketdata.py).
     """
 
     __tablename__ = "radar_runtime"
@@ -973,6 +974,9 @@ class RadarRuntime(Base):
     # Added by migration d1f6a3c8e502: the latest extended-hours movers scan (radar/extended.py), pre-market
     # and after hours, display only.
     extended: Mapped[Optional[dict]] = mapped_column(JSON)
+    # Added by migration b7e2f4a9c618: the MarketData option feed (radar/marketdata.py): today's credits, the
+    # breakers and the last refresh's counts per source. Written only while MARKETDATA_TOKEN is set.
+    option_feed: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
 class RadarOptionMetric(Base):

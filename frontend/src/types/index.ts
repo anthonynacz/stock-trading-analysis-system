@@ -1174,7 +1174,7 @@ export interface RadarState {
   sensitivity?: RadarSensitivity;
 }
 
-/** At-the-money call of the chosen expiry (radar/options.py). Yahoo quotes, delayed. */
+/** At-the-money call of the chosen expiry (radar/options.py). MarketData (real-time) or Yahoo (delayed) quotes. */
 export interface RadarOptionAtm {
   strike: number;
   bid: number | null;
@@ -1256,6 +1256,46 @@ export interface RadarOptionMetrics {
   context_source?: string;
   /** Both sides of the expiry, same shape: up moves trade calls, down moves trade puts. */
   sides?: { call: RadarOptionSide | null; put: RadarOptionSide | null };
+  // ── quote source (absent on rows written before MarketData) ──
+  /** Who served the chain: MarketData (real-time) or Yahoo (about 15 minutes delayed). */
+  source?: 'marketdata' | 'yahoo';
+  /** Yahoo always; MarketData when its chain was more than 5 minutes old. */
+  delayed?: boolean;
+  /** Age of the MarketData chain at the refresh, seconds. */
+  quote_age_s?: number | null;
+  /** Yahoo served this row although MarketData is on, and why (`fallback_reason`). */
+  fallback?: boolean;
+  fallback_reason?: string | null;
+}
+
+/** MarketData option feed of the radar's option refresh (`GET /api/radar` `option_feed`; null without a token). */
+export interface RadarOptionFeed {
+  enabled: boolean;
+  mode: 'cached' | 'live';
+  /** When MarketData's daily credit counter resets (09:30 ET). */
+  reset_at: string | null;
+  daily_cap: number;
+  /** X-Api-Ratelimit-Remaining / -Limit of the account (null until a paid answer reports them). */
+  remaining: number | null;
+  limit: number | null;
+  /** Credits the radar may still use today (the lower of the cap and the account's remaining). */
+  left: number;
+  disabled: string | null;
+  exhausted: boolean;
+  blocked_until: string | null;
+  day: { credits_used: number; requests: number; by_source: Record<string, number>; fallbacks: Record<string, number> };
+  last: {
+    at: string;
+    tickers: number;
+    by_source: Record<string, number>;
+    credits_used: number;
+    requests: number;
+    cache_hits: number;
+    cache_misses: number;
+    live: number;
+    delayed: number;
+    fallbacks: Record<string, number>;
+  };
 }
 
 /** One side (calls or puts) of the chosen expiry: the at-the-money contract and near-the-money liquidity. */
@@ -1367,6 +1407,8 @@ export interface RadarSnapshot extends RadarState {
   scan_request?: RadarScanRequest | null;
   /** Pre-market / after-hours movers (null until the first extended-hours scan; absent on older backends). */
   extended?: RadarExtended | null;
+  /** MarketData option feed: sources, credits and fallbacks of the option refresh (null: Yahoo only). */
+  option_feed?: RadarOptionFeed | null;
 }
 
 /** One stay on the radar that has ended (`GET /api/radar/history`). */

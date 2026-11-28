@@ -335,6 +335,11 @@ export default function RadarTab() {
             post-market 5-minute bars carried no volume. Confirm live quotes elsewhere.
           </li>
           <li>
+            Option quotes come from MarketData (real-time) when a feed is set up, otherwise from Yahoo, about 15 minutes
+            behind. While MarketData is on, a row Yahoo had to serve is marked &quot;delayed ~15 min&quot;; Scanner
+            health shows how many names each source served and the credits left for the day.
+          </li>
+          <li>
             Everything resets each morning; nothing carries overnight. An overnight gap reaches the radar through the
             &ldquo;in play today&rdquo; check once the session opens.
           </li>

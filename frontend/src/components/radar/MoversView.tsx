@@ -8,7 +8,7 @@ import { DirArrow } from './DirArrow';
 import { fmtMove, fmtRadarPrice, signClass, tickerHref } from './model';
 import { LIQ_CLASS, failReason, fmtCompact, fmtShortDate, fmtUsdCompact, liqHint, liqText, type OptionFilters } from './optionFilters';
 import OptionFilterBar from './OptionFilterBar';
-import { CatalystLine, OptionChip, OptionDetails } from './OptionInfo';
+import { CatalystLine, OptionChip, OptionDetails, QuoteDelay } from './OptionInfo';
 import { sideOf } from './optionSide';
 import { RadarEmpty, RadarSection } from './RadarLists';
 import VerdictBadge from './VerdictBadge';
@@ -84,7 +84,7 @@ function PremiumCell({ m, o }: { m: RadarMover; o: RadarOptionMetrics | undefine
   return (
     <span
       className="cursor-help"
-      title={`One at-the-money ${s.kind}, strike ${s.strike}, expiring ${fmtShortDate(s.expiry)} (${s.dte} days): bid ${s.bid ?? '—'} / ask ${s.ask ?? '—'} per share, about ${fmtUsd(s.cost_usd)} per contract. Yahoo quotes, delayed.`}
+      title={`One at-the-money ${s.kind}, strike ${s.strike}, expiring ${fmtShortDate(s.expiry)} (${s.dte} days): bid ${s.bid ?? '—'} / ask ${s.ask ?? '—'} per share, about ${fmtUsd(s.cost_usd)} per contract. ${o?.source === 'marketdata' ? 'MarketData quotes.' : 'Yahoo quotes, about 15 minutes delayed.'}`}
     >
       <span className="font-semibold text-text-primary">{fmtUsd(s.cost_usd)}</span>
       <span className="text-[11px] text-text-secondary">
@@ -188,7 +188,13 @@ function OptionCell({ m, o }: { m: RadarMover; o: RadarOptionMetrics | undefined
   }
   if (!o.has_options) return <span className={`px-1.5 py-px rounded border text-[11px] font-semibold ${LIQ_CLASS.none}`}>No options</span>;
   const s = sideOf(o, m.direction);
-  if (!s) return <span className="text-[11px] text-text-secondary/70">Put data after the next scan</span>;
+  if (!s)
+    return (
+      <span className="inline-flex items-center gap-x-2 text-[11px] text-text-secondary/70">
+        Put data after the next scan
+        <QuoteDelay o={o} />
+      </span>
+    );
   return (
     <span className="inline-flex items-center gap-x-2 gap-y-0.5 flex-wrap sm:flex-nowrap text-[11px] text-text-secondary">
       <span className={`px-1.5 py-px rounded border font-semibold cursor-help whitespace-nowrap ${LIQ_CLASS[s.liquidity]}`} title={liqHint(s.liquidity, s.plural)}>
@@ -198,6 +204,7 @@ function OptionCell({ m, o }: { m: RadarMover; o: RadarOptionMetrics | undefined
         OI {fmtCompact(s.ntmOi)}
         {s.spreadPct !== null ? ` · ${s.spreadPct.toFixed(0)}% spread` : ''}
       </span>
+      <QuoteDelay o={o} />
     </span>
   );
 }

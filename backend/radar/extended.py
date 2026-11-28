@@ -281,13 +281,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if doc["status"] != "error":          # a failed scan keeps the previous list on the page
             store.put_extended(doc)
-            # Option metrics of a few movers (Yahoo): closing quotes after hours, mostly empty in pre-market
-            # (an empty read keeps the previous row). Never fails the scan.
+            # Option metrics of a few movers (Yahoo only, never MarketData): closing quotes after hours, mostly
+            # empty in pre-market (an empty read keeps the previous row). Never fails the scan.
             try:
                 from . import options
                 picks = option_tickers(doc, store.load_option_metrics([m["ticker"] for m in doc["movers"]]), now)
                 if picks:
-                    o = options.refresh(store, picks)
+                    o = options.refresh(store, picks, marketdata=False)
                     res["options"] = {"tickers": o.get("tickers"), "ok": o.get("ok")}
             except Exception:  # noqa: BLE001
                 logger.warning("extended: option metrics failed", exc_info=True)

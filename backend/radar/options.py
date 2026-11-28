@@ -368,6 +368,40 @@ def yahoo_chains(fetch: Fetch, timeout: float | None = None) -> Chains:
     return get_chain
 
 
+def routed_chains(primary: Chains | None, fallback: Chains, sources: dict[str, str]) -> Chains:
+    """MarketData first, Yahoo for any ticker it did not serve: the expiry-list call decides the ticker's source
+    (recorded in `sources`), and its per-expiry calls stay on that source."""
+    def get_chain(symbol: str, expiry: int | None = None) -> dict | None:
+        if expiry is None:
+            if primary is not None:
+                res = primary(symbol, None)
+                if res is not None:
+                    sources[symbol] = "marketdata"
+                    return res
+            sources[symbol] = "yahoo"
+            return fallback(symbol, None)
+        return (primary if primary is not None and sources.get(symbol) == "marketdata" else fallback)(symbol, expiry)
+
+    return get_chain
+
+
+def tag_source(doc: dict, source: str, feed: Any = None, symbol: str | None = None) -> dict:
+    """Where the reading came from: `source` (marketdata / yahoo) and `delayed` (Yahoo always, ~15 minutes;
+    MarketData when its chain was older than MARKETDATA.delayed_after_s). With MarketData on, a Yahoo row is a
+    `fallback` and carries the reason; `quote_age_s` is the MarketData chain's age."""
+    doc["source"] = source
+    if source == "marketdata":
+        meta = (feed.meta.get(symbol) if feed is not None else None) or {}
+        doc["delayed"] = bool(meta.get("delayed", True))
+        doc["quote_age_s"] = meta.get("age_s")
+    else:
+        doc["delayed"] = True
+        if feed is not None:
+            doc["fallback"] = True
+            doc["fallback_reason"] = feed.reasons.get(symbol)
+    return doc
+
+
 def ticker_metrics(get_chain: Chains, symbol: str, now: float, baseline: dict | None,
                    params: dict = OPTIONS) -> dict | None:
     """The metrics document of `symbol`, or None when the chains could not be read."""
@@ -445,9 +479,15 @@ def score_iv(doc: dict, history: list[float]) -> dict | None:
     if not iv30:
         return None
     earn = doc.get("earnings_date") if doc.get("earnings_before_expiry") else None
-    return iv_score(iv30 / 100, hv / 100 if hv else None, history,
-                    iv_front=clean["front_pct"] / 100 if clean.get("front_pct") else None,
-                    earnings_date=date.fromisoformat(earn) if earn else None, as_of=doc.get("as_of"))
+    score = iv_score(iv30 / 100, hv / 100 if hv else None, history,
+                     iv_front=clean["front_pct"] / 100 if clean.get("front_pct") else None,
+                     earnings_date=date.fromisoformat(earn) if earn else None, as_of=doc.get("as_of"))
+    if score is not None and doc.get("source") == "marketdata" and history:
+        # iv_daily holds Yahoo's 15:00 ET captures only (services/iv_collector.py); the radar never writes it.
+        # Same IV definition, another quote source: said, not hidden.
+        score.setdefault("notes", []).append("Today's IV is a real-time MarketData reading; the history it is "
+                                             "compared with is Yahoo's daily 15:00 ET capture.")
+    return score
 
 
 def empty_quotes(doc: dict) -> bool:
@@ -469,11 +509,16 @@ def carry_iv_first(doc: dict, prev: dict | None, now: float) -> dict:
         at = str(prev["as_of"])
         if et_date(datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()).isoformat() == today:
             first = {"day": today, "expiry": prev.get("expiry"), "pct": prev["iv_pct"], "at": at}
+            if prev.get("source") == "marketdata":
+                first["source"] = "marketdata"
+    # Same source too: a real-time IV against a delayed first reading would show a move that did not happen.
     keep = (isinstance(first, dict) and first.get("day") == today and first.get("expiry") == doc.get("expiry")
-            and first.get("pct"))
+            and first.get("pct") and (first.get("source") or "yahoo") == (doc.get("source") or "yahoo"))
     if not keep:
         first = ({"day": today, "expiry": doc.get("expiry"), "pct": doc.get("iv_pct"), "at": doc.get("as_of")}
                  if doc.get("iv_pct") else None)
+        if first and doc.get("source") == "marketdata":       # no key = yahoo, as on rows before MarketData
+            first["source"] = "marketdata"
     doc["iv_first"] = first
     if first and doc.get("iv_pct"):
         doc["iv_change_pts"] = _r(doc["iv_pct"] - first["pct"], 1)
@@ -565,7 +610,8 @@ def baselines_for(store: Any, session_date: str | None) -> dict[str, dict]:
 # The fields of a metrics doc that the staleness check (radar/option_lag.py) compares; the rest (catalysts,
 # float, IV-risk reasons) stays in radar_option_metrics only.
 HISTORY_KEYS = ("as_of", "price", "has_options", "expiry", "dte", "iv_pct", "hv_pct", "iv_hv", "term_ratio",
-                "iv_change_pct", "earnings_before_expiry", "liquidity", "atm", "ntm_call_oi", "sides")
+                "iv_change_pct", "earnings_before_expiry", "liquidity", "atm", "ntm_call_oi", "sides",
+                "source", "delayed")
 
 
 def history_doc(doc: dict) -> dict:
@@ -632,8 +678,49 @@ def carry_context(doc: dict, prev: dict) -> None:
             doc[k] = prev[k]
 
 
+def carry_earnings(doc: dict, prev: dict | None, now: float) -> None:
+    """MarketData has no earnings dates (Yahoo's quote block had them): when FMP gave none either, keep the
+    previous reading's next earnings date while it is still ahead, so the earnings rules do not go quiet."""
+    if doc.get("earnings_date") or not isinstance(prev, dict) or not prev.get("earnings_date"):
+        return
+    try:
+        day = date.fromisoformat(str(prev["earnings_date"]))
+    except ValueError:
+        return
+    today = et_date(now)
+    if day < today:
+        return
+    doc["earnings_date"], doc["earnings_estimate"] = prev["earnings_date"], prev.get("earnings_estimate")
+    if prev.get("earnings_time"):
+        doc["earnings_time"] = prev["earnings_time"]
+    doc["days_to_earnings"] = (day - today).days
+    exp = doc.get("expiry")
+    doc["earnings_before_expiry"] = day <= date.fromisoformat(exp) if exp else None
+
+
+def spot_hints(state: dict) -> dict[str, float]:
+    """{ticker: latest price} from the snapshot (members' last price, heating / trending / movers' price): the
+    strike window of a MarketData request."""
+    out: dict[str, float] = {}
+    for key, field in (("members", "last_price"), ("heating", "price"), ("trending", "price"), ("movers", "price")):
+        for row in state.get(key) or []:
+            if isinstance(row, dict) and isinstance(row.get("ticker"), str):
+                px = _num(row.get(field))
+                if px and px > 0:
+                    out.setdefault(row["ticker"], px)
+    return out
+
+
+def _marketdata_token() -> str:
+    import os
+    return os.environ.get("MARKETDATA_TOKEN", "").strip()
+
+
 def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None = None,
-            clock: Callable[[], float] = time.time, params: dict = OPTIONS, movers: dict = MOVERS) -> dict:
+            clock: Callable[[], float] = time.time, params: dict = OPTIONS, movers: dict = MOVERS,
+            marketdata: bool = True, md_fetch: Any = None) -> dict:
+    """Read, score and store the option metrics. With MARKETDATA_TOKEN set (and `marketdata`, which the
+    extended-hours scan turns off) MarketData serves first and Yahoo any ticker it did not (radar/marketdata.py)."""
     t0 = time.monotonic()
     state = store.load_state() or {}
     # The radar's own names: fresh market context on every refresh and a row in the staleness log. Anything
@@ -655,8 +742,24 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
     fetch = fetch or _yahoo_fetch()
     get_chain = yahoo_chains(fetch, float(params["fetch_timeout_s"]))
     now = clock()
+    feed, sources = None, {}
+    tok = _marketdata_token() if marketdata else ""
+    if tok:                                  # no token: not even imported, Yahoo exactly as before
+        from .marketdata import MarketDataFeed
+        try:
+            feed_state = store.get_option_feed()
+        except Exception as e:  # noqa: BLE001 - a fresh budget day; the header corrects the count
+            logger.info("options: option feed state unreadable: %s", type(e).__name__)
+            feed_state = None
+        feed = MarketDataFeed(tok, feed_state, now, fetch=md_fetch)
+        hints = spot_hints(state)
+        primary = feed.chains(lambda s: "radar" if s in radar_names else "mover", hints.get)
+        get_chain = routed_chains(primary, get_chain, sources)
     with ThreadPoolExecutor(max_workers=int(params["workers"])) as pool:
         docs = list(pool.map(lambda s: ticker_metrics(get_chain, s, now, base.get(s), params), syms))
+    for s, d in zip(syms, docs):
+        if d is not None:
+            tag_source(d, sources.get(s, "yahoo"), feed, s)
     got = {s: d for s, d in zip(syms, docs) if d is not None and not empty_quotes(d)}
     stale = [s for s, d in zip(syms, docs) if d is not None and empty_quotes(d)]
     failed = [s for s, d in zip(syms, docs) if d is None]
@@ -687,6 +790,8 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
             logger.info("options: iv history unreadable: %s", e)
             histories = {}
         for sym, doc in got.items():
+            if doc.get("source") == "marketdata":
+                carry_earnings(doc, prev.get(sym), now)
             carry_iv_first(doc, prev.get(sym), now)
             doc["iv_risk"] = iv_risk(doc, now)
             doc["iv_score"] = score_iv(doc, histories.get(sym) or [])
@@ -700,8 +805,20 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
         except Exception:  # noqa: BLE001
             logger.warning("options: history not written", exc_info=True)
     status = "ok" if not failed else "degraded" if got else "error"
-    return {"status": status, "tickers": len(syms), "ok": len(got), "failed": failed, "kept_previous": stale,
-            "duration_ms": int((time.monotonic() - t0) * 1000)}
+    by_source: dict[str, int] = {}
+    for d in got.values():
+        by_source[d.get("source") or "yahoo"] = by_source.get(d.get("source") or "yahoo", 0) + 1
+    res = {"status": status, "tickers": len(syms), "ok": len(got), "failed": failed, "kept_previous": stale,
+           "sources": by_source, "duration_ms": int((time.monotonic() - t0) * 1000)}
+    if feed is not None:
+        doc = feed.doc({s: sources.get(s, "yahoo") for s in syms})
+        res["marketdata"] = {"credits_used": doc["last"]["credits_used"], "left": doc["left"],
+                             "fallbacks": doc["last"]["fallbacks"]}
+        try:
+            store.put_option_feed(doc)
+        except Exception:  # noqa: BLE001 - the counters are a bonus; the next header corrects them
+            logger.warning("options: option feed state not written", exc_info=True)
+    return res
 
 
 def main(argv: list[str] | None = None) -> int:
