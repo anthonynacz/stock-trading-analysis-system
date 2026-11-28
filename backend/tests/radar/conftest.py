@@ -4,8 +4,8 @@
   RADAR_LIVE=1, so the suite never hits Yahoo or Nasdaq by default; `soak` marks the long simulations.
 - `radar_db_url` / `radar_store`: a RadarStore on a fresh SQLite file with every radar table, for the
   store, tick, worker, housekeeping and API tests (no live Postgres in tests).
-- Autouse: the worker's RADAR_RUN_ID / RADAR_TICK_CONTEXT are cleared, so every test starts as a tick run
-  by hand.
+- Autouse: the worker's RADAR_RUN_ID / RADAR_TICK_CONTEXT and MARKETDATA_TOKEN are cleared, so every test
+  starts as a tick run by hand and the option refresh stays on the (faked) Yahoo seam.
 """
 from __future__ import annotations
 
@@ -43,6 +43,9 @@ def _no_worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
     for name in (RUN_ID_ENV, CONTEXT_ENV):
         monkeypatch.delenv(name, raising=False)
+    # A MarketData token in the shell would send the option-refresh tests to the network; tests that want
+    # MarketData set one themselves (with a fake fetch).
+    monkeypatch.delenv("MARKETDATA_TOKEN", raising=False)
 
 
 @pytest.fixture

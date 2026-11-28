@@ -160,6 +160,46 @@ OPTIONS: dict = {
               "fair": {"oi": 300, "spread_pct": 25.0, "ntm_volume": 0}},
 }
 
+# MarketData.app (radar/marketdata.py): real-time option chains for the radar's option refresh only, Yahoo the
+# fallback per ticker. Off unless MARKETDATA_TOKEN is set in the environment. Extended hours stay on Yahoo.
+# Docs read 2026-11-28 (www.marketdata.app/docs/api/...): live chains cost 1 credit per contract returned;
+# mode=cached costs 1 credit per request whatever its size (seconds to minutes old, paid plans only, not trials;
+# 203 = served, 204 = nothing within maxage, free); the daily counter resets 09:30 ET; Trader = 100k credits a
+# day and real-time options (OPRA agreement, non-professional), Starter = 10k and 15-minute delayed options.
+MARKETDATA: dict = {
+    "base_url": "https://api.marketdata.app/v1",
+    "timeout_s": 10,
+    # "cached": one request per ticker and refresh (1 credit) for every expiry 0..window_dte days out, a live
+    # request only on a cache miss (radar names only). "live": every ticker live (~50-90 credits each): with ~80
+    # names x 79 refreshes a day that is ~400k+ credits, far over Trader's 100k.
+    "mode": "cached",
+    "cached_maxage_min": 5,        # cached data older than this is a miss (204, no credit)
+    "window_dte": 70,              # the cached request's expiries: the weekly count (0-35), front, ~30-day, swing
+    # Strikes per expiry: within ntm_band (+ slack) of the latest radar price when it is known, so the near-the-money
+    # OI / volume sums and the liquidity grade see the same strikes as with Yahoo's full chain; else the strike_limit
+    # strikes nearest the money (AMD 2026-11-28: 33 strikes within ±10%; 20 strikes kept only 55% of its OI).
+    "strike_slack": 0.02,
+    "strike_limit": 40,
+    "term_strike_limit": 2,        # live mode: the ~30-day and swing expiries need only the at-the-money pair
+    "live_on_miss": True,          # a cache miss of a radar name (not a mover) is read live
+    # Daily budget (credits). Left = min(the X-Api-Ratelimit-Remaining header, daily_cap - used today). As it
+    # shrinks, live reads stop first, then the movers, then everything: the rest of the day runs on Yahoo.
+    "daily_cap": 90_000,           # Trader's 100k less a margin for the owner's own use of the token
+    "live_floor": 25_000,          # no live reads at or below this
+    "movers_floor": 10_000,        # movers on Yahoo at or below this
+    "reserve": 2_000,              # nothing on MarketData at or below this, until the 09:30 ET reset
+    # Freshness (the `updated` stamp, newest contract of the response). During the regular session a chain older
+    # than max_age_s counts as failed (Yahoo serves the ticker); older than delayed_after_s it is shown as delayed.
+    "max_age_s": 600,
+    "delayed_after_s": 300,
+    # Breaker per endpoint (chain, expirations), the radar's data-source pattern (radar/fetch.py): this many failed
+    # requests in a row open it; while open every probe_every-th ticker tries again; good_to_close probes close it.
+    "breaker_trip": 3,
+    "probe_every": 3,
+    "good_to_close": 2,
+    "ip_block_s": 300,             # a 403 (the token used from another IP address) blocks the account 5 minutes
+}
+
 
 # ---------------------------------------------------------------- scan sensitivity (radar page sliders)
 # Five dials of 7 notches each (0..6). Notch 3 is the calibrated PARAMS above, exactly; lower notches are

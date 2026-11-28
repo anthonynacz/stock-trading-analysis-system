@@ -58,6 +58,54 @@ export function IvBadge({
   );
 }
 
+/** Why Yahoo served a row while MarketData is on (radar/marketdata.py fallback reasons), in plain words. */
+const FALLBACK_TEXT: Record<string, string> = {
+  budget: "MarketData's daily credits are used up until 09:30 ET",
+  budget_movers: 'MarketData credits are kept for the radar names today',
+  'cache_miss+budget_live': 'no recent MarketData quote, and live reads are paused to save credits',
+  cache_miss: 'MarketData had no quote from the last 5 minutes',
+  stale: "MarketData's chain was too old",
+  ip_blocked: 'MarketData blocked the account for 5 minutes (token used from another address)',
+  unauthorized: 'MarketData refused the token',
+  plan: "the MarketData plan does not include this request",
+  rate_limited: 'MarketData rate limit',
+  breaker_open: 'MarketData kept failing, retried every few names',
+  no_data: 'MarketData has no chain for this stock',
+};
+
+export function fallbackText(reason: string | null | undefined): string {
+  if (!reason) return 'MarketData did not answer';
+  return FALLBACK_TEXT[reason] ?? (reason.startsWith('http_') ? `MarketData error ${reason.slice(5)}` : 'MarketData did not answer');
+}
+
+/**
+ * Small "delayed" marker: a row Yahoo served (~15 minutes behind) while MarketData's real-time feed is on, or a
+ * MarketData chain older than 5 minutes. Nothing when MarketData is off: then every row is Yahoo, as the
+ * Scanner health panel says.
+ */
+export function QuoteDelay({ o }: { o: RadarOptionMetrics | undefined }) {
+  if (!o) return null;
+  const yahoo = o.source === 'yahoo' && o.fallback;
+  const oldMd = o.source === 'marketdata' && o.delayed;
+  if (!yahoo && !oldMd) return null;
+  const mins = o.quote_age_s !== null && o.quote_age_s !== undefined ? Math.round(o.quote_age_s / 60) : null;
+  const label = yahoo ? 'delayed ~15 min' : mins !== null && mins < 120 ? `quotes ${mins} min old` : 'last session quotes';
+  const title = yahoo
+    ? `Option quotes from Yahoo, about 15 minutes behind: ${fallbackText(o.fallback_reason)}.`
+    : 'MarketData quotes, but not current: spreads and IV may have moved since.';
+  return (
+    <span className="px-1.5 py-px rounded border border-slate-400/40 bg-slate-500/10 text-slate-300 font-semibold cursor-help whitespace-nowrap" title={title}>
+      {label}
+    </span>
+  );
+}
+
+/** Where the option quotes of `o` come from, for the details header. */
+function sourceLine(o: RadarOptionMetrics): string {
+  if (o.source === 'marketdata') return o.delayed ? 'Option quotes from MarketData (not current)' : 'Option quotes from MarketData (real-time)';
+  return 'Option quotes from Yahoo (delayed ~15 min)';
+}
+
 const KIND_ICON: Record<RadarCatalyst['kind'], string> = { '8-K': '📄', press: '📣', analyst: '🎯', news: '📰' };
 
 /** Why it may be moving: the best catalyst, plus earnings and low-float badges. */
@@ -116,6 +164,7 @@ export function OptionChip({ o, direction }: { o: RadarOptionMetrics | undefined
         <span className={`px-1.5 py-px rounded border font-semibold ${LIQ_CLASS.none}`}>No options</span>
       )}
       <IvBadge o={o} direction={direction} />
+      <QuoteDelay o={o} />
       {o.has_options && o.expiry && (
         <span className="tabular-nums" title="First expiry at least 7 days out">
           {fmtShortDate(o.expiry)} ({o.dte}d)
@@ -211,7 +260,9 @@ export function OptionDetails({ o, direction }: { o: RadarOptionMetrics | undefi
     <div className="rounded border border-border/70 bg-card/40 px-3 py-2.5 space-y-2">
       <div className="flex items-baseline justify-between gap-2 flex-wrap">
         <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">{Kind}s, IV & catalysts</span>
-        <span className="text-[11px] text-text-secondary">Option quotes from Yahoo (delayed) · {o.as_of.slice(11, 16)} UTC</span>
+        <span className="text-[11px] text-text-secondary">
+          {sourceLine(o)} · {o.as_of.slice(11, 16)} UTC
+        </span>
       </div>
       {o.has_options && o.iv_pct ? <IvSection o={o} direction={direction} /> : null}
       {o.catalysts && o.catalysts.length > 0 && (

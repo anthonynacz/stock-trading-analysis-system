@@ -8,7 +8,9 @@ between the two tells whether a live options feed would change what the radar sa
 
     python -m radar.option_lag [--days 10] [--json]
 
-Reads radar_option_history (written by radar/options.py refresh); read-only.
+Reads radar_option_history (written by radar/options.py refresh); read-only. Only Yahoo readings are paired
+(`metrics.source`, absent on rows before MarketData = yahoo): a real-time MarketData reading next to a delayed
+one would measure the source switch, not Yahoo's delay.
 """
 from __future__ import annotations
 
@@ -72,10 +74,17 @@ def iv_class(m: dict) -> str | None:
     return "cheap"
 
 
+def yahoo_row(r: dict) -> bool:
+    return ((r.get("metrics") or {}).get("source") or "yahoo") == "yahoo"
+
+
 def pairs(rows: list[dict]) -> list[tuple[dict, dict]]:
-    """(reading at t, the same ticker's reading closest to t+15 min within 12-20 min), same session day."""
+    """(reading at t, the same ticker's reading closest to t+15 min within 12-20 min), same session day, Yahoo
+    readings only."""
     by_ticker: dict[str, list[dict]] = {}
     for r in rows:
+        if not yahoo_row(r):
+            continue
         by_ticker.setdefault(r["ticker"], []).append(r)
     out = []
     for rs in by_ticker.values():

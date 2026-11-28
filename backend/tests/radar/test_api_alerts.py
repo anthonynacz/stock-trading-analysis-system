@@ -407,8 +407,10 @@ async def test_snapshot_passes_the_state_through_with_stale(monkeypatch):
     monkeypatch.setattr(routes, "radar_is_stale", fake_stale)
     out = await routes.radar_snapshot(store=FakeStore(state=state), user=MEMBER)
     assert out["stale"] is True
-    assert {k: v for k, v in out.items() if k not in ("stale", "options", "scan_request", "extended")} == state
+    assert {k: v for k, v in out.items()
+            if k not in ("stale", "options", "scan_request", "extended", "option_feed")} == state
     assert out["options"] == {} and out["scan_request"] is None and out["extended"] is None
+    assert out["option_feed"] is None                 # no MarketData token: nothing written
     assert seen["now"].tzinfo is not None
 
 

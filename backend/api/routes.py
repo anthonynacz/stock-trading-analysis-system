@@ -4079,8 +4079,10 @@ async def radar_snapshot(
                + ((extended or {}).get("movers") or [])
                if isinstance(x, dict) and x.get("ticker")]
     options = await run_in_threadpool(_radar_options, store, tickers)
+    option_feed = await run_in_threadpool(_radar_option_feed, store)
     return {**state, "stale": radar_is_stale(state, datetime.now(timezone.utc)),
-            "options": _jsonable(options), "scan_request": scan_request, "extended": extended}
+            "options": _jsonable(options), "scan_request": scan_request, "extended": extended,
+            "option_feed": option_feed}
 
 
 def _radar_saved_settings(store) -> dict | None:
@@ -4164,6 +4166,16 @@ def _radar_extended(store) -> dict | None:
         return store.get_extended()
     except Exception:  # noqa: BLE001
         logger.warning("Radar extended-hours movers unreadable", exc_info=True)
+        return None
+
+
+def _radar_option_feed(store) -> dict | None:
+    """The MarketData option feed's budget and counters (radar/marketdata.py); None without a token, before
+    its first refresh, or when unreadable (the snapshot must still load)."""
+    try:
+        return store.get_option_feed()
+    except Exception:  # noqa: BLE001
+        logger.warning("Radar option feed unreadable", exc_info=True)
         return None
 
 

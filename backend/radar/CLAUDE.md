@@ -65,9 +65,26 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
 
 - **FMP** (primary: quotes, daily bars, movers, 1-minute history) allows about 300 requests a minute and
   production shares the key: keep experiments at 3 requests a second or less. It has no US option chains.
-- **Yahoo** serves the option chains: about 15 minutes delayed, no bid/ask until about 09:46 ET and empty
-  after hours (such readings are not stored; the previous row is kept). Thin contracts can carry absurd stale
-  quotes.
+- **Yahoo** serves the option chains without a MarketData token, and per ticker as the fallback: about 15
+  minutes delayed, no bid/ask until about 09:46 ET and empty after hours (such readings are not stored; the
+  previous row is kept). Thin contracts can carry absurd stale quotes. Extended hours always use Yahoo.
+- **MarketData.app** (`radar/marketdata.py`, `config.MARKETDATA`, on only with `MARKETDATA_TOKEN`; decided
+  2026-11-28, Trader plan): real-time chains translated into Yahoo's shape, so the metric code is shared.
+  - **Billing (docs, 2026-11-28):** live = 1 credit per contract returned; `mode=cached` = 1 credit per request
+    whatever its size (paid plans, not trials; 204 = nothing within `maxage`, free). Counter resets 09:30 ET.
+  - **Request pattern:** one cached request per ticker (expiries 0-70 DTE, strikes within ±12% of the radar's
+    price, else the 40 nearest); a radar name's cache miss is read live (expiry list + front expiry + the
+    at-the-money pair of the ~30-day and swing expiries, ~50-90 credits). Movers never go live.
+  - **Budget rule:** left = min(header remaining, 90k cap - used today); live stops at 25k, movers at 10k,
+    everything at 2k; 401 / 402 stop it until the reset, 403 (another IP) for 5 minutes, a credits 429 until
+    the reset. State persists in `radar_runtime.option_feed` (each refresh is its own process).
+  - **Estimate:** ~95 names x 79 refreshes = ~7.5k credits a day cached; live misses fill up to the floor.
+    Mode "live" for everything would be ~400k a day: Trader (100k) only works with cached.
+  - **Tagging:** every row has `source` / `delayed`; a source switch resets `iv_first`; `option_lag` pairs
+    Yahoo rows only; the IV score notes when today's IV is MarketData against the Yahoo-captured `iv_daily`
+    history (the radar never writes `iv_daily`). Greeks stay the radar's own Black-Scholes.
+  - **Unmeasured until a token exists:** cache hit rate, real `updated` freshness, header values. Measure one
+    trading day from Scanner health / the worker log line, then tune `cached_maxage_min` and the floors.
 - **Replay inputs:** a 5-minute CSV (`symbol,ts,open,high,low,close,volume`, `ts` = bar start in UTC epoch
   seconds, regular session only) and a daily CSV; `tools/replay_cli.py` shows the calls. Convert timestamps
   with an explicit seconds division: pandas' default resolution is not always nanoseconds.
@@ -83,5 +100,9 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   next scan after a `git pull` already runs the new code.
 - **The daily yardstick (`sigma_d`) inflates after a volatile fortnight** and the radar goes quiet (0
   entries on 2026-11-11). That is known and, so far, better than the alternatives measured above.
+- **MarketData without a token answers only AAPL** (the free sample: the last fully closed session, `updated`
+  days old, headers all 0, `mode=cached` -> 402). Its `dte` is counted from the data's session, not today:
+  request exact expiries (`expiration=`), never `dte=` values. `expiration` takes one date, not a list.
+  `docker compose restart radar` keeps the old environment: a new token needs `up -d` (deploy request `radar`).
 - **Do not poll the server over SSH in a loop:** a connection every 30 seconds for 10 minutes got further
   connections reset. Wait inside one session.

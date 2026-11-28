@@ -689,8 +689,13 @@ class Worker:
         try:
             res = self.refresh_options() or {}
             failed = res.get("failed") or []
-            logger.info("option metrics %s: %s/%s tickers in %s ms%s", res.get("status"), res.get("ok", "?"),
+            md = res.get("marketdata") or {}
+            src = ", ".join(f"{k} {v}" for k, v in sorted((res.get("sources") or {}).items()))
+            logger.info("option metrics %s: %s/%s tickers in %s ms%s%s%s", res.get("status"), res.get("ok", "?"),
                         res.get("tickers", "?"), res.get("duration_ms", "?"),
+                        f" [{src}]" if src and md else "",
+                        f" marketdata {md.get('credits_used')} credits, {md.get('left')} left"
+                        + (f", fallbacks {md.get('fallbacks')}" if md.get("fallbacks") else "") if md else "",
                         (" (failed: " + ", ".join(failed) + ")") if failed else "")
         except Exception:  # noqa: BLE001 - option metrics never stop the radar
             logger.warning("option metrics refresh failed", exc_info=True)

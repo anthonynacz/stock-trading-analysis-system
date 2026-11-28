@@ -73,7 +73,7 @@ POST /api/charts/query                 # Run chart query â€” { dataset, spec } â
 
 ## Radar
 - `GET /api/radar`: the snapshot state plus `stale`, or `{status:'no_data', stale, message}` before the first scan.
-- `GET /api/radar` also carries `options` (metrics by ticker for members + heating, each with `iv_score`) and `scan_request`.
+- `GET /api/radar` also carries `options` (metrics by ticker for members + heating, each with `iv_score` and `source` / `delayed` / `fallback`), `scan_request` and `option_feed` (MarketData credits, sources and fallbacks of the last option refresh; null without a token).
 - `POST /api/radar/scan`: any user; 202 pending request, 409 `market_closed` / `already_requested`, 429 `cooldown` (30 s).
 - `GET /api/radar/settings` (saved sensitivity + dials), `PUT /api/radar/settings {levels}`: 202, saves and queues a session recompute (`scan_request.kind = "rebuild"`); 422 invalid, 409 while a scan runs.
 - `GET /api/radar/history?days=&ticker=`: ended stays (EXIT paired with its ENTER by session, ticker, episode), newest first, max 2000.
