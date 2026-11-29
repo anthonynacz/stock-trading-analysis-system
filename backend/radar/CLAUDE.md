@@ -104,5 +104,12 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   days old, headers all 0, `mode=cached` -> 402). Its `dte` is counted from the data's session, not today:
   request exact expiries (`expiration=`), never `dte=` values. `expiration` takes one date, not a list.
   `docker compose restart radar` keeps the old environment: a new token needs `up -d` (deploy request `radar`).
+- **A MarketData token cannot be used from a cloud session** (2026-11-29): this container's requests leave from
+  several addresses, so the second request got 403 "only one device is permitted" and blocked the account for
+  5 minutes. The token belongs on the server only; test elsewhere with tokenless AAPL.
+- **A Trader trial token cannot drive the radar** (2026-11-29): `mode=cached` answers 402 (which switches
+  MarketData off until the reset) and its data is the last fully closed session (`updated` 92 h old on a Sunday),
+  which the freshness guard rejects. Confirmed on it: live reads bill 1 credit per contract
+  (`X-Api-Ratelimit-Consumed: 12` for 12 contracts), limit 100,000, reset at the next 09:30 ET trading open.
 - **Do not poll the server over SSH in a loop:** a connection every 30 seconds for 10 minutes got further
   connections reset. Wait inside one session.
