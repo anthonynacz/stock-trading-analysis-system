@@ -206,3 +206,41 @@ TIER2_FIRMS = {
     "Bernstein", "Cowen", "KeyBanc", "Truist", "BTIG", "Mizuho",
 }
 # Everything else is T3
+
+# MarketData.app for the on-demand option menus (utils/marketdata_options.py): Options Lab, the strike
+# recommender, Research's suggested contracts and the positions marks. Opt-in per call; off without
+# MARKETDATA_TOKEN; every failure falls back to Yahoo for that call. Scheduled jobs never use it.
+# Account: Trader plan, 100,000 credits a day shared with the radar (radar/config.py MARKETDATA daily_cap
+# 60,000), reset 09:30 ET. Live chain / quote = 1 credit per contract; mode=cached = 1 credit per request.
+MARKETDATA_ONDEMAND: dict = {
+    "base_url": "https://api.marketdata.app/v1",
+    "timeout_s": 10,
+    "cached_maxage_min": 5,        # a cached chain older than this is a miss (204, free)
+    "memo_s": 60,                  # one ticker's chain is reused for this long (Options Lab + strikes = 1 read)
+    # Daily allowance: the backend stops at min(this - used today, account Remaining - account_reserve) <= 0.
+    # 60k (radar) + 30k (backend) leaves 10k of the 100k for the owner's own use of the token.
+    "daily_allowance": 30_000,
+    "account_reserve": 2_000,
+    "live_min_left": 1_000,        # a live read (up to ~1,000 credits) only with at least this much left
+    "cached_only": ("watchlist_strikes",),   # up to 60 tickers in one call: a cache miss goes to Yahoo
+    # Live read on a cache miss: the mode's expiries (one request each), strikes whose |delta| is within
+    # delta_band (both sides), at most strike_limit strikes per expiry; iv30 needs the at-the-money pair only.
+    "delta_band": ".05-.95",
+    "strike_limit": 60,
+    "iv30_strike_limit": 4,
+    # Freshness of the chain's newest `updated` stamp: during the regular session older than max_age_s is a
+    # failure (Yahoo serves); older than delayed_after_s is shown as not current.
+    "max_age_s": 600,
+    "delayed_after_s": 300,
+    "ip_block_s": 300,             # a 403 (token used from another address) blocks the account 5 minutes
+    "max_in_flight": 4,            # concurrent backend requests (the account allows 50; the radar uses <= 4)
+    "slot_wait_s": 20,
+    # Positions: the mid of the exact contract when bid > 0, ask >= bid and (ask - bid) / mid <= this;
+    # else MarketData's last trade, else Yahoo's last trade. A quote older than quote_max_age_s during the
+    # session is not used.
+    "quote_max_spread": 0.40,
+    "quote_max_age_s": 900,
+}
+# The 16:45 ET P&L snapshot's option mark: "marketdata" (MarketData mid, the rules above; Yahoo when it cannot)
+# or "yahoo" (Yahoo's last trade, the mark before 2026-12-04). Switching moves the P&L chart once.
+PNL_SNAPSHOT_OPTION_MARK = "marketdata"

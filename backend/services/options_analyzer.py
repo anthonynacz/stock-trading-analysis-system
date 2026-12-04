@@ -63,6 +63,8 @@ class OptionsAnalyzer:
     def __init__(self, session: AsyncSession, data_client: DataSourceClient) -> None:
         self._session = session
         self._data_client = data_client
+        # Tag of the last on-demand (MarketData-first) chain read by select_optimal_contracts.
+        self.last_quote_source: dict | None = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -258,13 +260,25 @@ class OptionsAnalyzer:
         current_price: float,
         catalyst_type: str | None = None,
         earnings_date: date | str | None = None,
+        *,
+        consumer: str | None = None,
     ) -> list[dict]:
-        """Select best contracts based on direction, IV, and catalyst playbook."""
+        """Select best contracts based on direction, IV, and catalyst playbook.
+
+        `consumer` (Research only): the chain is read through MarketData first and its tag is kept in
+        `self.last_quote_source`. The scheduled engine, the intraday rescore and rotation never pass it."""
         try:
             loop = asyncio.get_event_loop()
-            chain_data = await loop.run_in_executor(
-                None, self._data_client.get_options_chain, ticker
-            )
+            if consumer is None:
+                chain_data = await loop.run_in_executor(
+                    None, self._data_client.get_options_chain, ticker
+                )
+            else:
+                chain_data = await loop.run_in_executor(
+                    None, lambda: self._data_client.get_options_chain(
+                        ticker, source="marketdata", consumer=consumer)
+                )
+                self.last_quote_source = chain_data.get("quote_source")
 
             chains: dict[str, dict[str, list[dict]]] = chain_data.get("chains", {})
             if not chains:
@@ -391,17 +405,25 @@ class OptionsAnalyzer:
     # Strike recommender
     # ------------------------------------------------------------------
 
-    async def _fetch_strike_chain(self, ticker: str) -> dict:
+    async def _fetch_strike_chain(self, ticker: str, consumer: str | None = None) -> dict:
         """Fetch the chain the strike recommender scans.
 
         The risk profiles need DTE 7-30 / 14-50 / 21-75, which the default
         next-4-expirations chain often misses, so use the DTE-spread chain
         (one expiration per 0-7/7-21/21-45/45-90/90-180/180+ bucket, padded
         to 8). Shares its cache with the deep options analyzer.
+
+        `consumer` (an on-demand menu: "strikes", "watchlist_strikes") reads it through MarketData first
+        (utils/marketdata_options.py); without it the call is the plain Yahoo one.
         """
         loop = asyncio.get_event_loop()
+        if consumer is None:
+            return await loop.run_in_executor(
+                None, lambda: self._data_client.get_options_chain(ticker, mode="spread")
+            )
         return await loop.run_in_executor(
-            None, lambda: self._data_client.get_options_chain(ticker, mode="spread")
+            None, lambda: self._data_client.get_options_chain(
+                ticker, mode="spread", source="marketdata", consumer=consumer)
         )
 
     async def recommend_strikes(
@@ -409,13 +431,18 @@ class OptionsAnalyzer:
         ticker: str,
         risk_level: str = "moderate",
         max_budget: float | None = None,
+        *,
+        consumer: str | None = None,
     ) -> dict:
-        """Recommend best call and put strikes for a given risk/budget profile."""
+        """Recommend best call and put strikes for a given risk/budget profile.
+
+        `consumer` set (the on-demand routes): MarketData quotes first and a `quote_source` key in the result."""
         profile = RISK_PROFILES.get(risk_level)
         if not profile:
             raise ValueError(f"Invalid risk level: {risk_level}")
 
-        chain_data = await self._fetch_strike_chain(ticker)
+        chain_data = await self._fetch_strike_chain(ticker, consumer)
+        tag = {"quote_source": chain_data.get("quote_source")} if consumer is not None else {}
         chains = chain_data.get("chains", {})
         current_price = chain_data.get("current_price")
         if not chains or not current_price:
@@ -426,6 +453,7 @@ class OptionsAnalyzer:
                 "max_budget": max_budget,
                 "recommended_call": None,
                 "recommended_put": None,
+                **tag,
             }
 
         dte_min, dte_max = profile["dte"]
@@ -543,15 +571,19 @@ class OptionsAnalyzer:
             "max_budget": max_budget,
             "recommended_call": call_result,
             "recommended_put": put_result,
+            **tag,
         }
 
     async def recommend_strikes_all(
         self,
         ticker: str,
         max_budget: float | None = None,
+        *,
+        consumer: str | None = None,
     ) -> dict:
-        """Recommend strikes for all three risk levels in a single chain fetch."""
-        chain_data = await self._fetch_strike_chain(ticker)
+        """Recommend strikes for all three risk levels in a single chain fetch (`consumer`: as recommend_strikes)."""
+        chain_data = await self._fetch_strike_chain(ticker, consumer)
+        tag = {"quote_source": chain_data.get("quote_source")} if consumer is not None else {}
         chains = chain_data.get("chains", {})
         current_price = chain_data.get("current_price")
         if not chains or not current_price:
@@ -562,12 +594,14 @@ class OptionsAnalyzer:
                 "conservative": {"recommended_call": None, "recommended_put": None},
                 "moderate": {"recommended_call": None, "recommended_put": None},
                 "aggressive": {"recommended_call": None, "recommended_put": None},
+                **tag,
             }
 
         results: dict = {
             "ticker": ticker,
             "current_price": round(current_price, 2),
             "max_budget": max_budget,
+            **tag,
         }
         for level, profile in RISK_PROFILES.items():
             call_result = self._scan_strikes(

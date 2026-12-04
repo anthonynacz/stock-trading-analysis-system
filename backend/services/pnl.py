@@ -2,7 +2,8 @@
 
 Runs nightly via APScheduler (post-market-close). For each active user
 the worker:
-  1. Refreshes current_price on all OPEN positions via yfinance.
+  1. Refreshes current_price on all OPEN positions (stocks: yfinance; options:
+     config.PNL_SNAPSHOT_OPTION_MARK, the MarketData mid by default).
   2. Computes unrealized P&L (sum across OPEN positions).
   3. Computes realized P&L for positions closed today (closed_at::date
      == snapshot_date).
@@ -31,61 +32,51 @@ from utils.data_sources import DataSourceClient
 logger = logging.getLogger(__name__)
 
 
-async def _refresh_user_positions(
-    session: AsyncSession, user_id: int, client: DataSourceClient
-) -> None:
-    """Mutate OPEN positions' current_price for user_id in-place using yfinance.
-    Mirrors the logic in /api/positions/refresh-all but is callable from a
-    worker. Failures per-ticker are swallowed silently."""
-    pos_q = await session.execute(
-        select(Position).where(
-            Position.user_id == user_id,
-            Position.status == "OPEN",
-        )
-    )
-    positions = list(pos_q.scalars())
-    if not positions:
-        return
+async def mark_option_positions(
+    positions: list[Position], client: DataSourceClient, *, use_marketdata: bool, consumer: str,
+) -> int:
+    """Set current_price (and price_source / price_basis / price_as_of) of the OPEN CALL / PUT positions.
 
-    stock_tickers = sorted({p.ticker for p in positions if p.position_type == "STOCK"})
-    option_tickers = sorted({p.ticker for p in positions if p.position_type in ("CALL", "PUT")})
-
+    With `use_marketdata` the exact contract is priced from MarketData (utils/marketdata_options.py): the mid of
+    a two-sided, sane quote, else its last trade. Any contract MarketData does not price (no token, the budget,
+    an adjusted contract, no quote) falls back to Yahoo's last trade: the ticker's spread chain, then the exact
+    expiry (the spread holds only 8 expiries). Failures are silent per position (the old price stays).
+    Returns how many positions got a new price."""
     loop = asyncio.get_event_loop()
-    stock_prices: dict[str, float] = {}
     chains: dict[str, dict] = {}
-
-    for tk in stock_tickers:
-        try:
-            data = await loop.run_in_executor(None, client.get_stock_data, tk)
-            p = (data or {}).get("price")
-            if p is not None:
-                stock_prices[tk] = float(p)
-        except Exception:
-            logger.exception("pnl: stock fetch failed for %s", tk)
-
-    for tk in option_tickers:
-        try:
-            ch = await loop.run_in_executor(
-                None, lambda t=tk: client.get_options_chain(t, mode="spread"),
-            )
-            chains[tk] = ch or {}
-        except Exception:
-            logger.exception("pnl: chain fetch failed for %s", tk)
-
+    updated = 0
     for pos in positions:
-        if pos.position_type == "STOCK":
-            price = stock_prices.get(pos.ticker)
-            if price is not None:
-                pos.current_price = Decimal(str(round(price, 2)))
+        if pos.status != "OPEN" or pos.position_type not in ("CALL", "PUT") or not pos.expiry or not pos.strike_price:
             continue
-        # CALL / PUT — spread chain first, per-expiry fallback.
-        if not pos.expiry or not pos.strike_price:
-            continue
+        target = float(pos.strike_price)
+        if use_marketdata:
+            try:
+                mark = await loop.run_in_executor(
+                    None, lambda p=pos: client.get_option_contract_quote(
+                        p.ticker, p.expiry, "call" if p.position_type == "CALL" else "put",
+                        float(p.strike_price), consumer=consumer),
+                )
+            except Exception:
+                logger.exception("marketdata mark failed for %s", pos.ticker)
+                mark = None
+            if mark and mark.get("price"):
+                pos.current_price = Decimal(str(round(float(mark["price"]), 2)))
+                pos.price_source, pos.price_basis = "marketdata", mark.get("basis") or "mid"
+                pos.price_as_of = _parse_iso(mark.get("as_of")) or datetime.now(timezone.utc)
+                updated += 1
+                continue
         expiry_str = pos.expiry.isoformat()
         side = "calls" if pos.position_type == "CALL" else "puts"
-        target = float(pos.strike_price)
         last_price: float | None = None
-
+        if pos.ticker not in chains:
+            try:
+                ch = await loop.run_in_executor(
+                    None, lambda t=pos.ticker: client.get_options_chain(t, mode="spread"),
+                )
+                chains[pos.ticker] = ch or {}
+            except Exception:
+                logger.exception("pnl: chain fetch failed for %s", pos.ticker)
+                chains[pos.ticker] = {}
         ch = chains.get(pos.ticker, {})
         chain_map = ch.get("chains", {}) if isinstance(ch, dict) else {}
         exp_chain = chain_map.get(expiry_str) if chain_map else None
@@ -112,6 +103,57 @@ async def _refresh_user_positions(
 
         if last_price is not None and last_price > 0:
             pos.current_price = Decimal(str(round(last_price, 2)))
+            pos.price_source, pos.price_basis = "yahoo", "last"
+            pos.price_as_of = datetime.now(timezone.utc)
+            updated += 1
+    return updated
+
+
+def _parse_iso(v: Any) -> datetime | None:
+    try:
+        return datetime.strptime(str(v), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+async def _refresh_user_positions(
+    session: AsyncSession, user_id: int, client: DataSourceClient
+) -> None:
+    """Mutate OPEN positions' current_price for user_id in-place. Same rules as /api/positions/refresh-all;
+    the option mark follows config.PNL_SNAPSHOT_OPTION_MARK ("marketdata": the MarketData mid, Yahoo when it
+    cannot; "yahoo": Yahoo's last trade). Failures per-ticker are swallowed silently."""
+    from config import PNL_SNAPSHOT_OPTION_MARK
+
+    pos_q = await session.execute(
+        select(Position).where(
+            Position.user_id == user_id,
+            Position.status == "OPEN",
+        )
+    )
+    positions = list(pos_q.scalars())
+    if not positions:
+        return
+
+    stock_tickers = sorted({p.ticker for p in positions if p.position_type == "STOCK"})
+    loop = asyncio.get_event_loop()
+    stock_prices: dict[str, float] = {}
+
+    for tk in stock_tickers:
+        try:
+            data = await loop.run_in_executor(None, client.get_stock_data, tk)
+            p = (data or {}).get("price")
+            if p is not None:
+                stock_prices[tk] = float(p)
+        except Exception:
+            logger.exception("pnl: stock fetch failed for %s", tk)
+
+    for pos in positions:
+        if pos.position_type == "STOCK":
+            price = stock_prices.get(pos.ticker)
+            if price is not None:
+                pos.current_price = Decimal(str(round(price, 2)))
+    await mark_option_positions(positions, client, use_marketdata=PNL_SNAPSHOT_OPTION_MARK == "marketdata",
+                                consumer="pnl_snapshot")
 
 
 def _pnl_for_position(pos: Position) -> Decimal:

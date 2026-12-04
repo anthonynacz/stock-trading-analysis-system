@@ -90,13 +90,42 @@ class DeepOptionsAnalyzer:
         directional_bias: str = "NEUTRAL",
         conviction_score: float = 0.0,
         earnings_date: date | None = None,
+        consumer: str | None = None,
     ) -> dict[str, Any]:
-        """Run the full deep-options analysis and return a structured report."""
+        """Run the full deep-options analysis and return a structured report.
+
+        `consumer` (the Options Lab route): the chain is read MarketData-first (utils/marketdata_options.py)
+        and the report carries its `quote_source` tag. Without it the plain Yahoo chain is read."""
         loop = asyncio.get_event_loop()
-        chain_data = await loop.run_in_executor(
-            None,
-            lambda: self._data_client.get_options_chain(ticker, mode="spread"),
-        )
+        if consumer is None:
+            chain_data = await loop.run_in_executor(
+                None,
+                lambda: self._data_client.get_options_chain(ticker, mode="spread"),
+            )
+        else:
+            chain_data = await loop.run_in_executor(
+                None,
+                lambda: self._data_client.get_options_chain(
+                    ticker, mode="spread", source="marketdata", consumer=consumer),
+            )
+        quote_source = chain_data.get("quote_source")
+        report = await self._analyze_chain(ticker, chain_data, directional_bias=directional_bias,
+                                           conviction_score=conviction_score, earnings_date=earnings_date,
+                                           quote_source=quote_source)
+        if consumer is not None:
+            report["quote_source"] = quote_source
+        return report
+
+    async def _analyze_chain(
+        self,
+        ticker: str,
+        chain_data: dict,
+        *,
+        directional_bias: str,
+        conviction_score: float,
+        earnings_date: date | None,
+        quote_source: dict | None = None,
+    ) -> dict[str, Any]:
         chains: dict[str, dict[str, list[dict]]] = chain_data.get("chains", {}) or {}
         spot = _safe_float(chain_data.get("current_price"))
 
@@ -150,7 +179,8 @@ class DeepOptionsAnalyzer:
         per_exp = [p for p in per_exp if p is not None]
 
         # Phase 2 — global aggregates
-        score = await self._iv_score(ticker, chains, spot, today, earnings_date)
+        score = await self._iv_score(ticker, chains, spot, today, earnings_date,
+                                     marketdata=(quote_source or {}).get("source") == "marketdata")
         hist = (score or {}).get("history") or {}
         iv_rank, iv_pct = hist.get("rank"), hist.get("percentile")
 
@@ -236,8 +266,12 @@ class DeepOptionsAnalyzer:
 
     async def _iv_score(
         self, ticker: str, chains: dict, spot: float, today: date, earnings_date: date | None,
+        *, marketdata: bool = False,
     ) -> dict | None:
-        """Live IV cost score from this chain; the latest clean daily reading when quotes are not live."""
+        """Live IV cost score from this chain; the latest clean daily reading when quotes are not live.
+
+        The live score is never stored in iv_daily (a MarketData chain's reading would mix sources in a Yahoo
+        history); the fallback score_for_ticker keeps measuring and storing from Yahoo."""
         live = iv_from_chains(chains, spot, today)
         if not live["iv30"]:
             return await score_for_ticker(self._session, self._data_client, ticker)
@@ -247,11 +281,16 @@ class DeepOptionsAnalyzer:
         history = (await load_histories(self._session, [ticker], et_today()))[ticker]
         days_to_earnings = (earnings_date - today).days if earnings_date else None
         in_window = days_to_earnings is not None and 0 <= days_to_earnings <= EVENT_HORIZON_DAYS
-        return iv_score(
+        score = iv_score(
             live["iv30"], realised_vol(closes, 20), history, iv_front=live["iv_front"],
             hv60=realised_vol(closes, 60), earnings_date=earnings_date if in_window else None,
             as_of=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         )
+        if score is not None and marketdata and history:
+            # Same wording as the radar (radar/options.score_iv): same IV definition, another quote source.
+            score.setdefault("notes", []).append("Today's IV is a real-time MarketData reading; the history it is "
+                                                 "compared with is Yahoo's daily 15:00 ET capture.")
+        return score
 
     # ------------------------------------------------------------------
     # Per-expiry analysis

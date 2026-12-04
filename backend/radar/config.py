@@ -184,7 +184,9 @@ MARKETDATA: dict = {
     "live_on_miss": True,          # a cache miss of a radar name (not a mover) is read live
     # Daily budget (credits). Left = min(the X-Api-Ratelimit-Remaining header, daily_cap - used today). As it
     # shrinks, live reads stop first, then the movers, then everything: the rest of the day runs on Yahoo.
-    "daily_cap": 90_000,           # Trader's 100k less a margin for the owner's own use of the token
+    # Trader's 100k a day is shared: 60k radar, 30k the backend's on-demand menus (backend config.py
+    # MARKETDATA_ONDEMAND), 10k for the owner's own use. Was 90k until 2026-12-04 (radar alone on the token).
+    "daily_cap": 60_000,
     "live_floor": 25_000,          # no live reads at or below this
     "movers_floor": 10_000,        # movers on Yahoo at or below this
     "reserve": 2_000,              # nothing on MarketData at or below this, until the 09:30 ET reset

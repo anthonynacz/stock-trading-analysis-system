@@ -77,6 +77,10 @@ The Dashboard has the following sections (recommendations are the primary view; 
   - Used on the Options Flow row, the Radar badge and details, the Options Lab tile and breakdown, and `IvHistoryChart` (GET /api/options/{ticker}/iv-history). Bands mirror `backend/utils/iv_score.py`.
 - **Date navigation**: Historical dates poll-disabled, driven from `watchlist_daily_snapshot`. Today drives from active watchlist + snapshot overlay.
 
+## Quote source markers
+
+`components/ui/QuoteSource.tsx`: `QuoteSource` shows "real-time" for a current MarketData chain and otherwise the radar's `QuoteDelay` wording ("delayed ~15 min" when Yahoo answered while MarketData is on; nothing without a token). Used in the Options Lab detail header, the StrikeRecommender result and Research's Suggested Options. `PositionMark` writes "mid, as of HH:MM ET · MarketData" / "last trade, refreshed HH:MM ET · Yahoo (delayed)" / "manual price" under open option positions (card and detail), from `price_source` / `price_basis` / `price_as_of`.
+
 ## Research Page
 
 On-demand single-ticker analysis at `/research`. Enter any ticker (not just watchlist members) to run a full pipeline assessment: analyst ratings, news/sentiment, earnings, options flow, signal stacking, and recommendation. Results are persisted to `research_results` table with JSON-embedded options data and suggested contracts.
@@ -107,6 +111,7 @@ Documentation page at `/knowledge`. Tabs (`?tab=` keys, deep-linkable): guide, s
 - **Page tools:** `ScanNowButton` (POST /api/radar/scan, polls every 3 s while pending), `OptionFilterBar` + `optionFilters.ts` (option filters, saved in `vela.radar_view`; liquidity / OI / spread read the traded side: calls for up moves, puts for down, via `optionSide.ts`), `VerdictBadge` + `verdict.ts` (Favorable / Caution / Avoid entry checklist per name, pure rules, no advice), `ivPrice.ts` (the IV badge = the IV cost score's label from `o.iv_score`, i.e. what the option costs to buy now; the day's IV change is plain text read for the direction; the red "IV crushing" warning is for holders, on the exits list only; the "IV cost" filter replaces the old IV/HV one), `ExitWatch` (gauges per member; `exitRules.ts` mirrors `PARAMS.hard_exit` / `PARAMS.hold`), `RadarHistory` (GET /api/radar/history, loaded when opened), `SensitivityPanel` (sliders; GET/PUT /api/radar/settings; the exit thresholds in effect come from `state.sensitivity` via `exitRulesFrom`).
 - **Movers tab:** `MoversView.tsx` + `movers.ts` (pure model). The "Move over" period re-ranks the list on today's or a multi-day move (`moverRows` puts the period's move in `change_pct` and the option side judged in `direction`); setup chips, a multi-day columns toggle, stock filters, its own option filters and the "2-4 wk premium" column (`swingOf`). Chip counts (sectors, setups) are computed with every other filter applied. All of its state lives in `view.mv` / `view.mvSort` / `view.optMovers` inside `vela.radar_view`. Setup labels and their backtest numbers are in `SETUP_META`: keep them in step with `backend/radar/config.py` `MOVERS`.
 - **Quote source:** `QuoteDelay` (`OptionInfo.tsx`) marks a row "delayed ~15 min" only when Yahoo served it while MarketData is on (`o.fallback`), or a MarketData chain was old; Scanner health shows `option_feed` (counts per source, credits, fallback reasons). Without a token nothing is marked.
+- **On-demand MarketData:** Scanner health also lists `ondemand_feed` (the backend's credits by menu, left of its 30k, last fallback).
 - **Mirrored values:** `components/radar/clock.ts` mirrors `backend/radar/calendar_nyse.py` holidays and `RUNTIME` timings, so update both together.
 
 ## Quant (Volatility) Page

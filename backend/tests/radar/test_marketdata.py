@@ -312,6 +312,9 @@ def test_without_a_token_no_marketdata_code_runs(radar_store, monkeypatch, caplo
 def test_with_a_token_marketdata_serves_first_and_yahoo_the_rest(radar_store, monkeypatch):
     commit(radar_store, state_doc())
     monkeypatch.setenv("MARKETDATA_TOKEN", TOKEN)
+    # put_option_metrics prunes rows older than 7 days by the wall clock: pin it to the test's NOW.
+    from radar import store as store_mod
+    monkeypatch.setattr(store_mod, "_now", lambda: datetime.fromtimestamp(NOW, timezone.utc))
     md = MD({"BBB": [500]})
     yahoo = Yahoo(NOW)
     res = options.refresh(radar_store, fetch=yahoo, clock=lambda: NOW, md_fetch=md)

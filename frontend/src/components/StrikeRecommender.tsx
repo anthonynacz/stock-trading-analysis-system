@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { QuoteSource } from './ui/QuoteSource';
 import { useAuth } from '../contexts/AuthContext';
 import type { StrikeAllResult } from '../types';
 import { getStrikeRecommendationsAll } from '../utils/api';
@@ -70,8 +71,11 @@ export default function StrikeRecommender({ ticker, autoRun = false }: StrikeRec
       {result && (
         <div className="space-y-2">
           {result.current_price != null && (
-            <p className="text-xs text-text-secondary">
-              Current price: <span className="font-mono text-text-primary">{fmtPrice(result.current_price)}</span>
+            <p className="text-xs text-text-secondary flex items-center gap-1.5">
+              <span>
+                Current price: <span className="font-mono text-text-primary">{fmtPrice(result.current_price)}</span>
+              </span>
+              <QuoteSource tag={result.quote_source} />
             </p>
           )}
 

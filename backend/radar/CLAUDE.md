@@ -75,9 +75,13 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   - **Request pattern:** one cached request per ticker (expiries 0-70 DTE, strikes within ±12% of the radar's
     price, else the 40 nearest); a radar name's cache miss is read live (expiry list + front expiry + the
     at-the-money pair of the ~30-day and swing expiries, ~50-90 credits). Movers never go live.
-  - **Budget rule:** left = min(header remaining, 90k cap - used today); live stops at 25k, movers at 10k,
+  - **Budget rule:** left = min(header remaining, 60k cap - used today); live stops at 25k, movers at 10k,
     everything at 2k; 401 / 402 stop it until the reset, 403 (another IP) for 5 minutes, a credits 429 until
     the reset. State persists in `radar_runtime.option_feed` (each refresh is its own process).
+  - **Shared account (2026-12-04):** the backend's on-demand menus use the same token (`utils/marketdata_options.py`,
+    30k a day, its own state in `marketdata_budget`). The cap went 90k -> 60k so 60k + 30k leaves 10k of the 100k for
+    the owner. The radar does not read the backend's state: the account-wide Remaining header already counts it.
+    Both containers share the server's one IPv4 address (no IPv6 in compose), so no 403.
   - **Estimate:** ~95 names x 79 refreshes = ~7.5k credits a day cached; live misses fill up to the floor.
     Mode "live" for everything would be ~400k a day: Trader (100k) only works with cached.
   - **Tagging:** every row has `source` / `delayed`; a source switch resets `iv_first`; `option_lag` pairs
@@ -104,5 +108,12 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   days old, headers all 0, `mode=cached` -> 402). Its `dte` is counted from the data's session, not today:
   request exact expiries (`expiration=`), never `dte=` values. `expiration` takes one date, not a list.
   `docker compose restart radar` keeps the old environment: a new token needs `up -d` (deploy request `radar`).
+- **A MarketData token cannot be used from a cloud session** (2026-11-29): this container's requests leave from
+  several addresses, so the second request got 403 "only one device is permitted" and blocked the account for
+  5 minutes. The token belongs on the server only; test elsewhere with tokenless AAPL.
+- **A Trader trial token cannot drive the radar** (2026-11-29): `mode=cached` answers 402 (which switches
+  MarketData off until the reset) and its data is the last fully closed session (`updated` 92 h old on a Sunday),
+  which the freshness guard rejects. Confirmed on it: live reads bill 1 credit per contract
+  (`X-Api-Ratelimit-Consumed: 12` for 12 contracts), limit 100,000, reset at the next 09:30 ET trading open.
 - **Do not poll the server over SSH in a loop:** a connection every 30 seconds for 10 minutes got further
   connections reset. Wait inside one session.

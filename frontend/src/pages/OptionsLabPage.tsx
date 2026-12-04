@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { QuoteSource } from '../components/ui/QuoteSource';
 import { Link, useSearchParams } from 'react-router-dom';
 import type {
   DeepOptionsAnalysis,
@@ -588,7 +589,10 @@ function DeepDetail({
           {r.company_name && (
             <p className="text-[11px] text-text-secondary truncate">{r.company_name}</p>
           )}
-          <p className="text-[10px] text-text-secondary">{fmtTimestamp(r.analyzed_at)}</p>
+          <p className="text-[10px] text-text-secondary flex items-center gap-1.5">
+            {fmtTimestamp(r.analyzed_at)}
+            <QuoteSource tag={r.quote_source} />
+          </p>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
           <button

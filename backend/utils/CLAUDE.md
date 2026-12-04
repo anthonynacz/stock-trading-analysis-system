@@ -15,8 +15,18 @@ Unified in `utils/data_sources.py` with rate limiting and fallback chains:
 - **Analyst ratings**: FMP (primary) → Finnhub → yfinance
 - **Earnings calendar**: FMP (primary, provides EPS estimates) → yfinance
 - **Insider trades**: FMP (primary) → Finnhub
-- **Prices/fundamentals/options**: yfinance (primary, no key needed)
+- **Prices/fundamentals/options**: yfinance (primary, no key needed); MarketData.app for on-demand option reads only (below)
 - **News**: Finnhub → FMP → NewsAPI. Per-ticker Finnhub uses a **3-day rolling window** (`from=today-3,to=today`) so Monday's premarket scan catches Sat/Sun articles and Tuesday-after-holiday catches the holiday's news. URL + content-hash dedup in `scan_news` absorbs the overlap with prior runs at no cost.
+
+## MarketData (on-demand option reads)
+
+`utils/marketdata_options.py`, config `MARKETDATA_ONDEMAND` in `config.py`, on only with `MARKETDATA_TOKEN`.
+- **Opt-in per call:** `get_options_chain(..., source="marketdata", consumer=...)` and `get_option_contract_quote`. A default call is the unchanged Yahoo read (no tag). Users: Options Lab (`options_lab`), strike recommender routes (`strikes`), watchlist strike scan (`watchlist_strikes`, cached only), Research's suggested contracts (`research`), positions and the P&L snapshot (contract quotes). Scheduled jobs (pipeline options phase, scheduled recs, intraday rescore, rotation, 15:00 IV capture, unusual options, quant) never opt in: their histories are Yahoo's (`tests/test_marketdata_options.py` guards it).
+- **Requests:** one cached `expiration=all` chain (1 credit, reused 60 s for every mode); on a miss a live read of the mode's expiries (expiry list 1 credit + |delta| 0.05-0.95, <= 60 strikes per expiry; iv30: 4 strikes), e.g. AAPL spread ~285-355 credits, iv30 ~25. Quotes: `/options/quotes/{OCC}/`, 1 credit; OCC = root (no padding) + YYMMDD + C/P + strike x 1000 in 8 digits; adjusted contracts get no symbol -> Yahoo.
+- **Translation:** `radar.marketdata.translate`, cut to Yahoo's 7 contract fields. Greeks stay `utils/greeks.py` on the provider IV.
+- **Budget:** 30k a day (radar 60k), stop at min(allowance - used, Remaining header - 2k) <= 0, live needs 1k left; 401/402/credits-429 off until 09:30 ET, 403 5 minutes; <= 4 requests in flight. State in `marketdata_budget` (key `backend`), shown in the radar's Scanner health (`ondemand_feed`).
+- **Fallback:** any failure, stale chain (> 10 min old in session), budget stop or missing token -> Yahoo for that call, tagged `quote_source.fallback_reason`. No token: no request, no log line, no DB access.
+- **Unverified until a real token runs:** cached `expiration=all` hit rate and size, header values from the backend. Live band sizes were measured on the tokenless AAPL sample.
 
 ## yfinance Data Quality
 
@@ -32,7 +42,7 @@ yfinance returns inconsistent types that cause asyncpg crashes if not sanitized:
 
 ## Greeks
 
-`utils/greeks.py` computes Black-Scholes delta/gamma/theta/vega/rho using yfinance IV per contract. Used by strike recommender (`options_analyzer.py`), deep options analyzer, and Greek signals in `recommendation_engine.py`. `RISK_FREE_RATE` (0.045) is the one rate for every pricer; `radar/options.py` imports it too.
+`utils/greeks.py` computes Black-Scholes delta/gamma/theta/vega/rho using the chain's IV per contract (yfinance, or MarketData on on-demand reads; never the provider's Greeks). Used by strike recommender (`options_analyzer.py`), deep options analyzer, and Greek signals in `recommendation_engine.py`. `RISK_FREE_RATE` (0.045) is the one rate for every pricer; `radar/options.py` imports it too.
 
 ## IV measurement and the IV cost score
 

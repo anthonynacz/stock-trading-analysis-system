@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { RadarOptionFeed, RadarSnapshot } from '../../types';
+import type { OnDemandFeed, RadarOptionFeed, RadarSnapshot } from '../../types';
 import { fmtInt, fmtNum } from '../../utils/format';
 import { fmtEt, fmtEtDay, toMs } from './clock';
 import { publishedLate } from './model';
@@ -120,6 +120,51 @@ function optionFeedRows(f: RadarOptionFeed | null | undefined): [string, string]
   ];
 }
 
+const CONSUMER_LABEL: Record<string, string> = {
+  options_lab: 'Options Lab',
+  strikes: 'Strikes',
+  watchlist_strikes: 'Watchlist scan',
+  research: 'Research',
+  positions: 'Positions',
+  pnl_snapshot: 'P&L snapshot',
+};
+
+/** The backend's own MarketData use (Options Lab, strikes, Research, positions; backend utils/marketdata_options.py). */
+function onDemandRows(f: OnDemandFeed | null | undefined): [string, string][] {
+  if (!f || !f.enabled) return [];
+  const by = Object.entries(f.day?.by_consumer ?? {})
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([c, n]) => `${CONSUMER_LABEL[c] ?? c} ${fmtInt(n)}`);
+  const stop = f.disabled
+    ? `off until 09:30 ET: ${fallbackText(f.disabled)}`
+    : f.exhausted
+      ? 'off until 09:30 ET: credits used up'
+      : f.blocked_until
+        ? `paused until ${fmtEt(toMs(f.blocked_until) ?? 0)}: ${fallbackText('ip_blocked')}`
+        : null;
+  const err = f.last_error;
+  const errAt = toMs(err?.at);
+  const served = Object.values(f.day?.served ?? {}).reduce(
+    (acc, s) => ({ md: acc.md + (s.marketdata ?? 0), yh: acc.yh + (s.yahoo ?? 0) }),
+    { md: 0, yh: 0 },
+  );
+  return [
+    [
+      'On-demand MarketData',
+      [
+        `${fmtInt(f.day?.credits_used ?? 0)} used today, ${fmtInt(f.left)} left of the backend's ${fmtInt(f.daily_allowance)}`,
+        by.length ? by.join(', ') : null,
+        `answered by MarketData ${fmtInt(served.md)} · Yahoo ${fmtInt(served.yh)}`,
+        stop,
+        err && errAt !== null ? `last fallback ${fmtEt(errAt)} (${CONSUMER_LABEL[err.consumer] ?? err.consumer} ${err.ticker}): ${fallbackText(err.reason)}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ],
+  ];
+}
+
 /** What the last scan reported about itself (all from the snapshot). */
 export function RadarScannerHealth({ st }: { st: RadarSnapshot }) {
   const h = st.health ?? ({} as Partial<RadarSnapshot['health']>);
@@ -161,6 +206,7 @@ export function RadarScannerHealth({ st }: { st: RadarSnapshot }) {
     ['Scanner run', loopStart !== null ? `started ${fmtEt(loopStart)}${h.loop_run_id ? ` · ${h.loop_run_id}` : ''}` : '—'],
     ['Signal settings', st.params_version || '—'],
     ...optionFeedRows(st.option_feed),
+    ...onDemandRows(st.ondemand_feed),
   ];
   // Always 0 in Vela (no git publishing); only worth a line when it is not.
   if (h.published_late) rows.push(['Published late', publishedLate(h.published_late)]);

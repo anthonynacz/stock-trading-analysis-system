@@ -716,6 +716,8 @@ class ResearchResult(Base):
     # failed for one of the two prompts.
     enrichment_status: Mapped[Optional[str]] = mapped_column(String(20))
     enrichment_error: Mapped[Optional[str]] = mapped_column(Text)
+    # Quote source of the suggested contracts' chain (utils/marketdata_options.py tag); added by a5c3e8d1f247.
+    quote_source: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
 # ── Deep options analyses (expert-level single-ticker options report) ──────
@@ -752,6 +754,9 @@ class DeepOptionsAnalysis(Base):
     hidden_risks: Mapped[Optional[list]] = mapped_column(JSON)  # list of risk dicts w/ severity
     iv_score: Mapped[Optional[dict]] = mapped_column(JSON)  # utils/iv_score.py; added by c9e4b2a7d315
     rationale: Mapped[Optional[str]] = mapped_column(Text)
+    # Where the chain's quotes came from (utils/marketdata_options.py tag: source, delayed, quote_age_s, as_of,
+    # fallback_reason); added by a5c3e8d1f247. Null on older rows and without a MarketData token's tag.
+    quote_source: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
 # ── Positions (user portfolio tracking) ────────────────────────────────────
@@ -788,6 +793,12 @@ class Position(Base):
     # opened via "Open Position" on a rec) — enables realized-P&L attribution.
     # The display join in GET /positions/{id} stays ticker+date based.
     recommendation_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recommendations.id"))
+    # How current_price of an option position was marked (added by a5c3e8d1f247, services/pnl.py):
+    # price_source marketdata | yahoo | manual, price_basis mid | last, price_as_of the quote's time (MarketData)
+    # or the refresh time (Yahoo). Null for stock positions and rows never refreshed since.
+    price_source: Mapped[Optional[str]] = mapped_column(String(20))
+    price_basis: Mapped[Optional[str]] = mapped_column(String(10))
+    price_as_of: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 # ── Multi-bagger scanner (positional, 3-12mo horizon) ──────────────────────
@@ -940,6 +951,21 @@ class RadarSnapshot(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     state: Mapped[Optional[dict]] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketdataBudget(Base):
+    """The backend's MarketData.app budget (utils/marketdata_options.py), one row per consumer key ("backend").
+
+    `state` holds today's credits by consumer, the last X-Api-Ratelimit-* header values, the stops (off until the
+    09:30 ET reset after 401 / 402 / a credits 429, blocked for 5 minutes after a 403) and the last fallback.
+    Written only by the backend while MARKETDATA_TOKEN is set; the radar keeps its own in radar_runtime.option_feed.
+    """
+
+    __tablename__ = "marketdata_budget"
+
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    state: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class RadarRuntime(Base):

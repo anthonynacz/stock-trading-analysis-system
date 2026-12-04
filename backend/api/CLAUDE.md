@@ -22,12 +22,12 @@ GET  /api/news                         # News feed; ?mode=general|ticker|watchli
 GET  /api/news/breaking                # Material headlines (intraday materiality rule) for watchlist + held tickers; ?hours=4&limit=20. Each item lists tickers with today's rec + revision diff when that headline triggered the rescore (services/breaking_news.py)
 GET  /api/catalysts                    # Upcoming earnings (14 days) with fiscal quarter + EPS
 GET  /api/reports/daily                # Download PDF daily report; ?date= (default today)
-GET  /api/options/watchlist/strikes     # Strike recs for all watchlist tickers; ?budget=
+GET  /api/options/watchlist/strikes     # Strike recs for all watchlist tickers; ?budget=; per-ticker quote_source (MarketData cached only)
 GET  /api/options/{ticker}             # Latest options snapshot (incl. iv_score, the IV cost score object)
 GET  /api/options/{ticker}/iv-history  # Clean daily IV30 / HV20 from iv_daily, percent, oldest first; ?days=
-GET  /api/options/{ticker}/strikes     # Strike rec for one risk level; ?risk=&budget=
-GET  /api/options/{ticker}/strikes/all # Strike recs for all 3 risk levels; ?budget=
-POST /api/options/deep/{ticker}        # Run expert-level options analysis (greeks, vol structure, strategy, hidden risks, iv_score)
+GET  /api/options/{ticker}/strikes     # Strike rec for one risk level; ?risk=&budget=; + quote_source (MarketData-first)
+GET  /api/options/{ticker}/strikes/all # Strike recs for all 3 risk levels; ?budget=; + quote_source
+POST /api/options/deep/{ticker}        # Run expert-level options analysis (greeks, vol structure, strategy, hidden risks, iv_score, quote_source)
 GET  /api/options/deep                 # List deep analyses; ?ticker=&limit=&offset=
 GET  /api/options/deep/{id}            # Single deep analysis
 DELETE /api/options/deep/{id}          # Delete a deep analysis
@@ -39,7 +39,7 @@ GET  /api/status                       # Health check, last refresh times
 POST /api/refresh                      # Legacy full pipeline trigger (same as /pipeline/run with no body; no portal consumer)
 POST /api/pipeline/run                 # Start pipeline; body { phases?: string[] } for selective runs
 GET  /api/pipeline/status              # Poll pipeline progress (status, current phase, completed phases)
-POST /api/research/{ticker}            # On-demand full analysis for any ticker (~30-60s); options_data carries iv_score
+POST /api/research/{ticker}            # On-demand full analysis for any ticker (~30-60s); options_data carries iv_score; quote_source = the suggested contracts' chain
 GET  /api/research                     # List research results; ?ticker=&limit=&offset=
 GET  /api/research/{id}                # Single research result
 DELETE /api/research/{id}              # Delete research result
@@ -56,7 +56,8 @@ GET  /api/positions/{id}               # Single position with P&L + recommendati
 PUT  /api/positions/{id}               # Update mutable fields (stop_loss, target, notes, current_price)
 POST /api/positions/{id}/close         # Close position { close_price, notes? }
 DELETE /api/positions/{id}             # Hard delete position
-POST /api/positions/{id}/refresh-price # Refresh stock price via yfinance
+POST /api/positions/{id}/refresh-price # Refresh one price: stock via yfinance, option at the contract's MarketData mid (services/pnl.py)
+POST /api/positions/refresh-all        # Refresh every OPEN position the same way. Position rows carry price_source (marketdata|yahoo|manual), price_basis (mid|last), price_as_of
 GET  /api/scanner/universe             # List scanner universe (active tickers, grouped by theme)
 POST /api/scanner/universe             # Add ticker { ticker, theme? }
 DELETE /api/scanner/universe/{ticker}  # Soft-remove ticker
@@ -73,6 +74,7 @@ POST /api/charts/query                 # Run chart query â€” { dataset, spec } â
 
 ## Radar
 - `GET /api/radar`: the snapshot state plus `stale`, or `{status:'no_data', stale, message}` before the first scan.
+- `GET /api/radar` also carries `ondemand_feed`: the backend's own MarketData usage (credits by menu, left of the 30k, stops, last fallback); null without a token.
 - `GET /api/radar` also carries `options` (metrics by ticker for members + heating, each with `iv_score` and `source` / `delayed` / `fallback`), `scan_request` and `option_feed` (MarketData credits, sources and fallbacks of the last option refresh; null without a token).
 - `POST /api/radar/scan`: any user; 202 pending request, 409 `market_closed` / `already_requested`, 429 `cooldown` (30 s).
 - `GET /api/radar/settings` (saved sensitivity + dials), `PUT /api/radar/settings {levels}`: 202, saves and queues a session recompute (`scan_request.kind = "rebuild"`); 422 invalid, 409 while a scan runs.
