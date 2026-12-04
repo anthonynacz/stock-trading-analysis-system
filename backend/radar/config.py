@@ -158,6 +158,20 @@ OPTIONS: dict = {
     # "fair" ones hold, else thin.
     "grade": {"good": {"oi": 2000, "spread_pct": 10.0, "ntm_volume": 500},
               "fair": {"oi": 300, "spread_pct": 25.0, "ntm_volume": 0}},
+    # Fast refresh between scans (`python -m radar.options --fast`, run by the worker): the radar's own names
+    # (members, warming up, active trending, today's exits) re-read every interval_s from MarketData's cache
+    # only: never Yahoo, never a live read, never FMP; a ticker without a newer cached quote keeps its row.
+    # Regular session only, and only with MARKETDATA_TOKEN set and the feed on (mode "cached"). Slots are
+    # interval_s apart from each scan's start (5-minute boundary + RUNTIME.tick_offset_s): with 120 s, about 2
+    # and 4 minutes after it, i.e. boundary + 2:50 and + 4:50, the next scan at + 5:50.
+    "fast": {
+        "enabled": True,           # False: only the full refresh after each scan, exactly as before
+        "interval_s": 120,         # cadence inside each 5-minute cycle
+        "timeout_s": 30,           # hard cap on one fast refresh (worker subprocess timeout)
+        "guard_s": 10,             # a slot runs only if it ends (timeout_s + guard_s) before the next scan
+        "late_s": 45,              # a slot the worker reaches later than this (a long scan) is skipped
+        "min_gap_s": 60,           # ...as is one this soon after any option refresh started (full or fast)
+    },
 }
 
 # MarketData.app (radar/marketdata.py): real-time option chains for the radar's option refresh only, Yahoo the
@@ -190,6 +204,13 @@ MARKETDATA: dict = {
     "live_floor": 25_000,          # no live reads at or below this
     "movers_floor": 10_000,        # movers on Yahoo at or below this
     "reserve": 2_000,              # nothing on MarketData at or below this, until the 09:30 ET reset
+    # Fast refreshes (OPTIONS["fast"]) stop first: at or below fast_floor (above live_floor), so the order as
+    # credits shrink is fast refreshes, live reads, movers, everything. ~8 radar names x ~154 fast refreshes a
+    # session = ~1.2k credits a day (1 per cached request that answers; a 204 is free); 45 names (max_tickers) ~7k.
+    "fast_floor": 30_000,
+    # Fast refreshes ask for a copy at most this old: one older than the interval is what the last refresh
+    # already stored (no credit spent on a repeat); the full refresh keeps cached_maxage_min.
+    "fast_maxage_min": 2,
     # Freshness (the `updated` stamp, newest contract of the response). During the regular session a chain older
     # than max_age_s counts as failed (Yahoo serves the ticker); older than delayed_after_s it is shown as delayed.
     "max_age_s": 600,

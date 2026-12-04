@@ -1319,6 +1319,31 @@ export interface RadarOptionFeed {
     live: number;
     delayed: number;
     fallbacks: Record<string, number>;
+  } | null;
+  /** The fast refreshes between scans (radar names only, MarketData cache only); absent on older documents. */
+  fast?: RadarFastRefresh | null;
+}
+
+/** `option_feed.fast`: the switch and cadence, today's totals and the last fast refresh. */
+export interface RadarFastRefresh {
+  enabled: boolean;
+  interval_s: number | null;
+  maxage_min: number;
+  /** Fast refreshes stop when the radar's credits left fall to this. */
+  floor: number;
+  day?: { runs: number; credits_used: number; updated: number; kept: number };
+  last?: {
+    at: string;
+    tickers: number;
+    updated: number;
+    kept: number;
+    /** Why rows were kept: cache_miss, not_newer, yahoo_row, no_row_today, ... */
+    kept_reasons: Record<string, number>;
+    credits_used: number;
+    requests: number;
+    cache_hits: number;
+    cache_misses: number;
+    duration_ms: number | null;
   };
 }
 
