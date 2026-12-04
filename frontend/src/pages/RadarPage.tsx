@@ -27,6 +27,7 @@ import RadarMemberList from '../components/radar/RadarMemberList';
 import { RadarContextBanners, RadarScanBanner, RadarStatusBar } from '../components/radar/RadarStatus';
 import { RadarEmpty, RadarExitList, RadarHeatingList, RadarSection, RadarTrendingList } from '../components/radar/RadarLists';
 import { RadarDisclaimer, RadarHowItWorks, RadarScannerHealth } from '../components/radar/RadarAbout';
+import { liveMovers, liveRows } from '../components/radar/live';
 import MoversView, { type MoversMode } from '../components/radar/MoversView';
 import { readMoverFilters, readMoverSort, type MoverFilters, type MoverSort } from '../components/radar/movers';
 
@@ -191,13 +192,19 @@ export default function RadarPage() {
   const trendingDimmed = showHiddenTrending ? new Set(trendingHidden.keys()) : undefined;
 
   // Movers view: the last scan's plain percentage moves stay listed until the next session's first scan.
-  const movers = st?.movers ?? null;
+  // Today's move and price from the fast price overlay between scans (display only); the list re-ranks on them.
+  const fast = liveRows(c.scanning ? st?.fast_quotes : null);
+  const fastAt = toMs(st?.fast_quotes?.at);
+  const movers = liveMovers(st?.movers ?? null, fast);
   const moversAt = toMs(st?.movers_as_of);
   const moversNote =
     "The day's largest plain percentage moves since yesterday's close among the scanned stocks: no market adjustment, " +
     'no volatility scaling. Ordered by option liquidity (calls for stocks that are up, puts for stocks that are down), ' +
     'then by dollars traded today. A list to browse, not a signal: nothing here says a move will continue.' +
-    (moversAt !== null ? ` Prices as of ${live ? fmtEt(moversAt) : fmtEtDay(moversAt)}.` : '');
+    (moversAt !== null ? ` Prices as of ${live ? fmtEt(moversAt) : fmtEtDay(moversAt)}.` : '') +
+    (Object.keys(fast).length && fastAt !== null
+      ? ` Today's moves refreshed at ${fmtEt(fastAt)} between scans; multi-day moves and setups update with each scan.`
+      : '');
   const moversEmpty = c.scanning
     ? 'No stock has moved 2% or more yet, or the first scan of the day has not run.'
     : 'No movers to show. The list fills with the first scan of the next session.';
@@ -342,7 +349,15 @@ export default function RadarPage() {
           ) : members.length === 0 ? (
             <RadarEmpty>{hidden.size ? 'Every stock on the radar is hidden by the option filters.' : membersEmpty}</RadarEmpty>
           ) : (
-            <RadarMemberList members={members} tickId={st.tick_id} options={options} dimmed={dimmed} rules={rules} now={now} />
+            <RadarMemberList
+              members={members}
+              tickId={st.tick_id}
+              options={options}
+              dimmed={dimmed}
+              rules={rules}
+              now={now}
+              live={fast}
+            />
           )}
         </RadarSection>
 
@@ -361,7 +376,7 @@ export default function RadarPage() {
           ) : heating.length === 0 ? (
             <RadarEmpty>No stocks warming up right now.</RadarEmpty>
           ) : (
-            <RadarHeatingList items={heating} options={options} now={now} />
+            <RadarHeatingList items={heating} options={options} now={now} live={fast} />
           )}
         </RadarSection>
 
@@ -394,6 +409,7 @@ export default function RadarPage() {
                 options={options}
                 now={now}
                 dimmed={trendingDimmed}
+                live={fast}
               />
               {trendingVisible.length > TRENDING_SHOWN && (
                 <button

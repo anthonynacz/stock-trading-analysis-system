@@ -4052,9 +4052,22 @@ async def radar_snapshot(
     options = await run_in_threadpool(_radar_options, store, tickers)
     option_feed = await run_in_threadpool(_radar_option_feed, store)
     ondemand_feed = await run_in_threadpool(_ondemand_feed)
+    fast_quotes = await run_in_threadpool(_radar_fast_quotes, store, state)
     return {**state, "stale": radar_is_stale(state, datetime.now(timezone.utc)),
             "options": _jsonable(options), "scan_request": scan_request, "extended": extended,
-            "option_feed": option_feed, "ondemand_feed": ondemand_feed}
+            "option_feed": option_feed, "ondemand_feed": ondemand_feed, "fast_quotes": fast_quotes}
+
+
+def _radar_fast_quotes(store, state: dict) -> dict | None:
+    """The fast price overlay between scans (radar/live.py `overlay`: latest prices, today, since entry, 2 / 4
+    minute moves). A separate key: the snapshot fields stay the scan's record. None when there is none, it has
+    aged out, or it cannot be read."""
+    try:
+        from radar.live import overlay
+        return overlay(store.get_fast_quotes(), state, datetime.now(timezone.utc).timestamp())
+    except Exception:  # noqa: BLE001
+        logger.warning("Radar fast quotes unreadable", exc_info=True)
+        return None
 
 
 def _ondemand_feed() -> dict | None:

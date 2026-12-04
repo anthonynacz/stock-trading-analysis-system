@@ -104,7 +104,7 @@ function optionFeedRows(f: RadarOptionFeed | null | undefined): [string, string]
         ? `paused until ${fmtEt(toMs(f.blocked_until) ?? 0)}: ${fallbackText('ip_blocked')}`
         : null;
   const quotes = [
-    `MarketData ${fmtInt(md)} · Yahoo ${fmtInt(yh)}${at !== null ? ` (refresh at ${fmtEt(at)})` : ''}`,
+    `MarketData ${fmtInt(md)} · Yahoo ${fmtInt(yh)}${at !== null ? ` (full refresh at ${fmtEt(at)})` : ''}`,
     f.mode === 'cached' && last ? `${plural(last.cache_hits, 'cached read')}, ${plural(last.live, 'live read')}` : null,
     stop,
     why.length ? `Yahoo because: ${why.join('; ')}` : null,
@@ -112,12 +112,45 @@ function optionFeedRows(f: RadarOptionFeed | null | undefined): [string, string]
   const credits = [
     `${fmtInt(f.day?.credits_used ?? 0)} used today, ${fmtInt(f.left)} left of the radar's ${fmtInt(f.daily_cap)}`,
     f.remaining !== null && f.limit ? `account ${fmtInt(f.remaining)} of ${fmtInt(f.limit)}` : null,
-    last ? `last refresh ${fmtInt(last.credits_used)}` : null,
+    last ? `last full refresh ${fmtInt(last.credits_used)}` : null,
   ];
   return [
     ['Option quotes', quotes.filter(Boolean).join(' · ')],
+    ...fastRows(f, stop !== null),
     ['MarketData credits', credits.filter(Boolean).join(' · ')],
   ];
+}
+
+/** Why a fast refresh kept a row as it was (radar.options.refresh_fast), in plain words. */
+const KEPT_TEXT: Record<string, string> = {
+  cache_miss: 'no newer cached quote',
+  not_newer: 'same quote as before',
+  yahoo_row: 'on Yahoo this scan',
+  no_row_today: 'not read yet today',
+  empty: 'no quotes',
+  stale: 'quote too old',
+};
+
+/** The fast refresh between scans: when it last ran, rows updated vs kept, its credits today. */
+function fastRows(f: RadarOptionFeed, feedOff: boolean): [string, string][] {
+  const fast = f.fast;
+  if (!fast) return [];
+  if (!fast.enabled) return [['Fast option refresh', 'off (quotes refresh once per scan)']];
+  const every = fast.interval_s ? `every ${fmtNum(fast.interval_s / 60, fast.interval_s % 60 ? 1 : 0)} min` : 'between scans';
+  const last = fast.last;
+  const at = toMs(last?.at);
+  const kept = Object.entries(last?.kept_reasons ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([r, n]) => `${KEPT_TEXT[r] ?? fallbackText(r)} ${fmtInt(n)}`);
+  const parts = [
+    `${every} between scans for the radar's names, MarketData cached quotes only`,
+    last && at !== null
+      ? `last ${fmtEt(at)}: ${fmtInt(last.updated)} updated, ${fmtInt(last.kept)} kept${kept.length ? ` (${kept.join(', ')})` : ''}`
+      : 'not run yet today',
+    fast.day ? `${plural(fast.day.credits_used, 'credit')} today in ${plural(fast.day.runs, 'run')}` : null,
+    feedOff ? 'paused while MarketData is off' : f.left <= fast.floor ? `paused: credits left at or under ${fmtInt(fast.floor)}` : null,
+  ];
+  return [['Fast option refresh', parts.filter(Boolean).join(' · ')]];
 }
 
 const CONSUMER_LABEL: Record<string, string> = {
@@ -165,6 +198,19 @@ function onDemandRows(f: OnDemandFeed | null | undefined): [string, string][] {
   ];
 }
 
+/** The fast price overlay between scans (backend radar/live.py): when it last refreshed, how many names. */
+function fastPriceRows(st: RadarSnapshot): [string, string][] {
+  const fq = st.fast_quotes;
+  const at = toMs(fq?.at);
+  if (!fq || at === null) return [];
+  return [
+    [
+      'Fast prices',
+      `FMP quotes about every 2 min between scans, display only · last ${fmtEt(at)} · ${plural(Object.keys(fq.rows).length, 'name')}`,
+    ],
+  ];
+}
+
 /** What the last scan reported about itself (all from the snapshot). */
 export function RadarScannerHealth({ st }: { st: RadarSnapshot }) {
   const h = st.health ?? ({} as Partial<RadarSnapshot['health']>);
@@ -205,6 +251,7 @@ export function RadarScannerHealth({ st }: { st: RadarSnapshot }) {
     ],
     ['Scanner run', loopStart !== null ? `started ${fmtEt(loopStart)}${h.loop_run_id ? ` · ${h.loop_run_id}` : ''}` : '—'],
     ['Signal settings', st.params_version || '—'],
+    ...fastPriceRows(st),
     ...optionFeedRows(st.option_feed),
     ...onDemandRows(st.ondemand_feed),
   ];

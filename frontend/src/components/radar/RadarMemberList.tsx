@@ -1,6 +1,6 @@
 import { useCallback, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { RadarMember, RadarOptionMetrics } from '../../types';
+import type { RadarLiveRow, RadarMember, RadarOptionMetrics } from '../../types';
 import { fmtEt, fmtDuration, toMs } from './clock';
 import {
   LATE_HINT,
@@ -25,6 +25,7 @@ import { CatalystLine, OptionChip, OptionDetails } from './OptionInfo';
 import VerdictBadge from './VerdictBadge';
 import type { VerdictContext } from './verdict';
 import { isExtended } from './extended';
+import { MOVE_2M_HINT, MOVE_4M_HINT, fresher, type LiveRows } from './live';
 
 // Literal class maps (Tailwind purge).
 const STATE_CHIP = {
@@ -49,6 +50,8 @@ interface RowProps {
   idSuffix: 'card' | 'row';
   /** Client clock (ms), for the time-of-day part of the entry verdict. */
   now: number;
+  /** Fast price overlay row (display only: never passed to the verdict or the exit watch). */
+  lv?: RadarLiveRow;
 }
 
 const verdictCtx = (m: RadarMember, rules: ExitRules, now: number): VerdictContext => ({
@@ -132,14 +135,17 @@ function MemberDetails({
   rules,
   id,
   now,
+  lv,
 }: {
   m: RadarMember;
   o: RadarOptionMetrics | undefined;
   rules: ExitRules;
   id: string;
   now: number;
+  lv?: RadarLiveRow;
 }) {
   const lastBar = toMs(m.last_bar_at);
+  const liveAt = toMs(lv?.at);
   return (
     <div
       id={id}
@@ -152,8 +158,9 @@ function MemberDetails({
           {m.entry_price !== null && m.entry_price !== undefined ? ` at ${fmtRadarPrice(m.entry_price)}` : ''}
         </Fact>
         <Fact label="Last">
-          {fmtRadarPrice(m.last_price)}
-          {lastBar !== null ? ` (${fmtEt(lastBar)})` : ''}
+          {lv && liveAt !== null
+            ? `${fmtRadarPrice(lv.price)} (${fmtEt(liveAt)}, between scans; scan ${fmtRadarPrice(m.last_price)})`
+            : `${fmtRadarPrice(m.last_price)}${lastBar !== null ? ` (${fmtEt(lastBar)})` : ''}`}
         </Fact>
         <Fact label="Best since entry">{fmtMove(m.peak_since_entry_pct)}</Fact>
         <Fact label="Volume today">{m.rvol_day !== null && m.rvol_day !== undefined ? `${fmtTimes(m.rvol_day)} normal` : '—'}</Fact>
@@ -186,8 +193,10 @@ function MemberDetails({
   );
 }
 
-function MemberCard({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowProps, 'idSuffix'> & { dim?: boolean }) {
+function MemberCard({ m, o, rules, tickId, open, onToggle, dim, now, lv }: Omit<RowProps, 'idSuffix'> & { dim?: boolean }) {
   const mins = minutesOnRadar(m, tickId);
+  const since = fresher(lv?.since_entry_pct, m.move_since_entry_pct);
+  const today = fresher(lv?.chg_day_pct, m.chg_day_pct);
   return (
     <li className={`py-3 cursor-pointer ${dim ? 'opacity-40' : ''}`} onClick={() => onToggle(memberKey(m))}>
       <div className="flex items-start justify-between gap-3">
@@ -202,17 +211,25 @@ function MemberCard({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowP
           <span className="tabular-nums text-text-primary">{mins === null ? '—' : fmtDuration(mins)}</span> on radar
         </span>
         <span className="text-right leading-tight">
-          <span className={`text-lg font-bold tabular-nums ${signClass(m.move_since_entry_pct)}`}>
-            {fmtMove(m.move_since_entry_pct)}
-          </span>
+          <span className={`text-lg font-bold tabular-nums ${signClass(since)}`}>{fmtMove(since)}</span>
           <span className="block text-[11px] text-text-secondary">since entry</span>
         </span>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mt-2">
+        {lv && (
+          <>
+            <span title={MOVE_2M_HINT}>
+              <Kv k="2m" className={signClass(lv.chg_2m_pct)}>{fmtMove(lv.chg_2m_pct)}</Kv>
+            </span>
+            <span title={MOVE_4M_HINT}>
+              <Kv k="4m" className={signClass(lv.chg_4m_pct)}>{fmtMove(lv.chg_4m_pct)}</Kv>
+            </span>
+          </>
+        )}
         <Kv k="5m" className={signClass(m.chg_5m_pct)}>{fmtMove(m.chg_5m_pct)}</Kv>
         <Kv k="15m" className={signClass(m.chg_15m_pct)}>{fmtMove(m.chg_15m_pct)}</Kv>
         <Kv k="30m" className={signClass(m.chg_30m_pct)}>{fmtMove(m.chg_30m_pct)}</Kv>
-        <Kv k="Today" className={signClass(m.chg_day_pct)}>{fmtMove(m.chg_day_pct)}</Kv>
+        <Kv k="Today" className={signClass(today)}>{fmtMove(today)}</Kv>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs mt-1">
         <Kv k="RVol">{fmtTimes(m.rvol)}</Kv>
@@ -228,15 +245,17 @@ function MemberCard({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowP
         <CatalystLine o={o} />
         <OptionChip o={o} direction={m.direction} />
       </div>
-      {open && <MemberDetails m={m} o={o} rules={rules} id={detailsId(m, 'card')} now={now} />}
+      {open && <MemberDetails m={m} o={o} rules={rules} id={detailsId(m, 'card')} now={now} lv={lv} />}
     </li>
   );
 }
 
 const NUM_TD = 'px-1.5 py-2 text-right tabular-nums whitespace-nowrap';
 
-function MemberRows({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowProps, 'idSuffix'> & { dim?: boolean }) {
+function MemberRows({ m, o, rules, tickId, open, onToggle, dim, now, lv }: Omit<RowProps, 'idSuffix'> & { dim?: boolean }) {
   const mins = minutesOnRadar(m, tickId);
+  const since = fresher(lv?.since_entry_pct, m.move_since_entry_pct);
+  const today = fresher(lv?.chg_day_pct, m.chg_day_pct);
   const hasReasons = true; // the second row always carries the option chip
   return (
     <tbody
@@ -251,11 +270,13 @@ function MemberRows({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowP
         <td className={`${NUM_TD} text-text-secondary`} title={`On the radar since ${fmtEt(toMs(m.entered_at))}`}>
           {mins === null ? '—' : fmtDuration(mins)}
         </td>
-        <td className={`${NUM_TD} font-bold ${signClass(m.move_since_entry_pct)}`}>{fmtMove(m.move_since_entry_pct)}</td>
+        <td className={`${NUM_TD} font-bold ${signClass(since)}`}>{fmtMove(since)}</td>
+        <td className={`${NUM_TD} ${signClass(lv?.chg_2m_pct)}`}>{fmtMove(lv?.chg_2m_pct ?? null)}</td>
+        <td className={`${NUM_TD} ${signClass(lv?.chg_4m_pct)}`}>{fmtMove(lv?.chg_4m_pct ?? null)}</td>
         <td className={`${NUM_TD} ${signClass(m.chg_5m_pct)}`}>{fmtMove(m.chg_5m_pct)}</td>
         <td className={`${NUM_TD} ${signClass(m.chg_15m_pct)}`}>{fmtMove(m.chg_15m_pct)}</td>
         <td className={`${NUM_TD} ${signClass(m.chg_30m_pct)}`}>{fmtMove(m.chg_30m_pct)}</td>
-        <td className={`${NUM_TD} ${signClass(m.chg_day_pct)}`}>{fmtMove(m.chg_day_pct)}</td>
+        <td className={`${NUM_TD} ${signClass(today)}`}>{fmtMove(today)}</td>
         <td className={NUM_TD}>{fmtTimes(m.rvol)}</td>
         <td className={NUM_TD}>{fmtMove(m.vwap_dist_pct)}</td>
         <td className={NUM_TD}>
@@ -269,7 +290,7 @@ function MemberRows({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowP
       </tr>
       {hasReasons && (
         <tr className="group-hover:bg-border/20 transition-colors">
-          <td colSpan={11} className="pl-7 pr-2 pb-2 text-xs text-text-secondary leading-snug">
+          <td colSpan={13} className="pl-7 pr-2 pb-2 text-xs text-text-secondary leading-snug">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span>{m.reasons?.join(' · ')}</span>
               <OptionChip o={o} direction={m.direction} />
@@ -285,8 +306,8 @@ function MemberRows({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowP
       )}
       {open && (
         <tr>
-          <td colSpan={11} className="px-1 pb-3">
-            <MemberDetails m={m} o={o} rules={rules} id={detailsId(m, 'row')} now={now} />
+          <td colSpan={13} className="px-1 pb-3">
+            <MemberDetails m={m} o={o} rules={rules} id={detailsId(m, 'row')} now={now} lv={lv} />
           </td>
         </tr>
       )}
@@ -294,7 +315,20 @@ function MemberRows({ m, o, rules, tickId, open, onToggle, dim, now }: Omit<RowP
   );
 }
 
-const COLUMNS = ['On radar', 'Since entry', '5 min', '15 min', '30 min', 'Today', 'RVol', 'vs VWAP', 'Intensity', 'Path'];
+const COLUMNS: [string, string?][] = [
+  ['On radar'],
+  ['Since entry'],
+  ['2 min', MOVE_2M_HINT],
+  ['4 min', MOVE_4M_HINT],
+  ['5 min'],
+  ['15 min'],
+  ['30 min'],
+  ['Today'],
+  ['RVol'],
+  ['vs VWAP'],
+  ['Intensity'],
+  ['Path'],
+];
 
 /**
  * Radar members: cards below `lg`, a table from `lg`. Clicking a row (or its
@@ -308,8 +342,11 @@ export default function RadarMemberList({
   dimmed,
   rules = DEFAULT_EXIT_RULES,
   now,
+  live,
 }: {
   members: RadarMember[];
+  /** Fast price overlay by ticker (display only). */
+  live?: LiveRows;
   /** Client clock (ms), for the entry verdict. */
   now: number;
   tickId: string;
@@ -343,6 +380,7 @@ export default function RadarMemberList({
             onToggle={toggle}
             dim={dimmed?.has(memberKey(m))}
             now={now}
+            lv={live?.[m.ticker]}
           />
         ))}
       </ul>
@@ -353,8 +391,13 @@ export default function RadarMemberList({
             <th scope="col" className="pl-7 pr-2 pb-2 text-left font-medium">
               Stock
             </th>
-            {COLUMNS.map((c) => (
-              <th key={c} scope="col" className="px-1.5 pb-2 text-right font-medium whitespace-nowrap">
+            {COLUMNS.map(([c, hint]) => (
+              <th
+                key={c}
+                scope="col"
+                title={hint}
+                className={`px-1.5 pb-2 text-right font-medium whitespace-nowrap ${hint ? 'cursor-help underline decoration-dotted underline-offset-2' : ''}`}
+              >
                 {c}
               </th>
             ))}
@@ -371,6 +414,7 @@ export default function RadarMemberList({
             onToggle={toggle}
             dim={dimmed?.has(memberKey(m))}
             now={now}
+            lv={live?.[m.ticker]}
           />
         ))}
       </table>

@@ -32,7 +32,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 MIGRATIONS = tuple(BACKEND / "alembic" / "versions" / f for f in (
     "d6e2a4c8b1f9_radar_tables.py", "f3a9c2d7e510_radar_scan_request_options.py", "a8d4e6f2c913_radar_settings.py",
     "b2c7e9f4a816_radar_option_history.py", "d1f6a3c8e502_radar_runtime_extended.py",
-    "b7e2f4a9c618_radar_runtime_option_feed.py"))
+    "b7e2f4a9c618_radar_runtime_option_feed.py", "e4b9d2f6a170_radar_runtime_fast_quotes.py"))
 
 SESSION = "2026-09-28"
 TICK = "2026-09-28T13:35:00Z"
@@ -758,6 +758,7 @@ HISTORY_REVISION = "b2c7e9f4a816"
 IV_REVISION = "c9e4b2a7d315"          # iv_daily + iv_score (services/iv_collector.py)
 FEED_REVISION = "b7e2f4a9c618"        # radar_runtime.option_feed (radar/marketdata.py)
 ONDEMAND_REVISION = "a5c3e8d1f247"    # marketdata_budget + quote source columns (utils/marketdata_options.py)
+FAST_QUOTES_REVISION = "e4b9d2f6a170"  # radar_runtime.fast_quotes (radar/live.py)
 
 
 def _migration_sql(*, raw: bool = False, migrations: tuple[Path, ...] = MIGRATIONS) -> list[str]:
@@ -1013,7 +1014,8 @@ def test_migration_is_the_single_head_after_recommendation_outcomes() -> None:
     assert scripts.get_revision(IV_REVISION).down_revision == "e4a7c1d9b235"         # iv_daily + iv_score
     assert scripts.get_revision(FEED_REVISION).down_revision == IV_REVISION          # radar_runtime.option_feed
     assert scripts.get_revision(ONDEMAND_REVISION).down_revision == FEED_REVISION    # marketdata_budget
-    assert scripts.get_heads() == [ONDEMAND_REVISION]
+    assert scripts.get_revision(FAST_QUOTES_REVISION).down_revision == ONDEMAND_REVISION   # radar_runtime.fast_quotes
+    assert scripts.get_heads() == [FAST_QUOTES_REVISION]
 
 
 def test_session_tickers_lists_every_name_with_rows_or_events_in_the_session(radar_store):

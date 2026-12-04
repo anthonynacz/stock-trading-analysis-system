@@ -9,6 +9,9 @@ Request pattern per ticker and refresh (config.MARKETDATA):
   its size. The per-expiry calls of radar.options.ticker_metrics are then served from that response.
 - a cache miss (204, free) of a radar name, or mode "live": the expiry list (1 credit), the front expiry live with
   the same strikes, and the ~30-day / swing expiries with only the at-the-money pair (1 credit per contract).
+- a fast refresh between scans (MarketDataFeed(fast=True), radar.options.refresh_fast): the cached request only,
+  maxage=fast_maxage_min; a miss is never read live; it stops first as credits shrink (its movers at
+  fast_movers_floor, its radar names at fast_floor).
 Any failure (HTTP error, 401/402/403/429, no data, a stale chain, an open breaker, the budget spent) returns None:
 the routing in radar/options.py then reads that ticker from Yahoo.
 
@@ -194,8 +197,12 @@ class MarketDataFeed:
     radar_runtime.option_feed between refreshes (each refresh is its own process); `doc()` returns it updated."""
 
     def __init__(self, tok: str, state: dict | None, now: float, *, fetch: MdFetch | None = None,
-                 params: dict = MARKETDATA, options: dict = OPTIONS, clock: Callable[[], float] = time.time):
+                 params: dict = MARKETDATA, options: dict = OPTIONS, clock: Callable[[], float] = time.time,
+                 fast: bool = False):
         self._tok = tok
+        # A fast refresh (radar.options.refresh_fast): cached reads only (fast_maxage_min), never live, stops at
+        # fast_floor; its counters go to the document's `fast` block, `last` stays the full refresh's.
+        self.fast = fast
         self._fetch = fetch or http_fetch(tok, float(params["timeout_s"]))
         self.p, self.o, self.now, self._clock = params, options, now, clock
         self._lock = threading.Lock()
@@ -205,6 +212,8 @@ class MarketDataFeed:
             st = {"breakers": st.get("breakers"), "blocked_until": st.get("blocked_until")}
             reset = next_reset(now)
         self.reset_at = reset
+        self._prev_last = st.get("last") if isinstance(st.get("last"), dict) else None
+        self._fast_state = st.get("fast") if isinstance(st.get("fast"), dict) else {}
         day = st.get("day") if isinstance(st.get("day"), dict) else {}
         self.day = {"credits_used": int(day.get("credits_used") or 0), "requests": int(day.get("requests") or 0),
                     "by_source": dict(day.get("by_source") or {}), "fallbacks": dict(day.get("fallbacks") or {})}
@@ -242,6 +251,10 @@ class MarketDataFeed:
         left = self.left()
         if left <= float(self.p["reserve"]):
             return "budget"
+        if self.fast and left <= float(self.p["fast_floor"]):
+            return "budget_fast"
+        if self.fast and tier != "radar" and left <= float(self.p["fast_movers_floor"]):
+            return "budget_fast_movers"
         if tier != "radar" and left <= float(self.p["movers_floor"]):
             return "budget_movers"
         if live and left <= float(self.p["live_floor"]):
@@ -379,8 +392,11 @@ class MarketDataFeed:
             reason = self._gate(tier)
         if reason:
             raise _Failure(reason)
+        if self.fast and self.p["mode"] != "cached":
+            raise _Failure("mode")                       # fast refreshes never read live
         if self.p["mode"] == "cached":
-            got = self._chain(symbol, {"mode": "cached", "maxage": f"{int(self.p['cached_maxage_min'])}min",
+            maxage = int(self.p["fast_maxage_min" if self.fast else "cached_maxage_min"])
+            got = self._chain(symbol, {"mode": "cached", "maxage": f"{maxage}min",
                                        "dte": f"0-{int(self.p['window_dte'])}", **self._strike_params(symbol)})
             if got is not None:
                 chains, spot, newest = got
@@ -394,7 +410,7 @@ class MarketDataFeed:
                 return result_doc(symbol, exps, chains.get(chosen), spot)
             with self._lock:
                 self.run["cache_misses"] += 1
-            if tier != "radar" or not self.p.get("live_on_miss"):
+            if self.fast or tier != "radar" or not self.p.get("live_on_miss"):
                 raise _Failure("cache_miss")
         with self._lock:
             reason = self._gate(tier, live=True)
@@ -460,22 +476,52 @@ class MarketDataFeed:
         return get_chain
 
     # ------------------------------------------------------------ the persisted document
-    def doc(self, sources: dict[str, str]) -> dict:
-        """radar_runtime.option_feed after this refresh: today's totals, the budget, the breakers and `last`."""
+    def blocked(self) -> str | None:
+        """Why a fast refresh may not start at all (the feed off, blocked or short of credits), else None."""
+        with self._lock:
+            return self._gate("radar")
+
+    def _fast_doc(self, result: dict | None) -> dict:
+        """The `fast` block: the switch and cadence, today's totals and the last fast refresh (`result`: its
+        updated / kept counts). A full refresh carries the block as it is."""
+        fast = dict(self._fast_state)
+        cfg = self.o.get("fast") or {}
+        fast.update(enabled=bool(cfg.get("enabled")), interval_s=cfg.get("interval_s"),
+                    maxage_min=int(self.p["fast_maxage_min"]), floor=int(self.p["fast_floor"]))
+        if self.fast and result is not None:
+            d = fast.get("day") if isinstance(fast.get("day"), dict) else {}
+            fast["day"] = {"runs": int(d.get("runs") or 0) + 1,
+                           "credits_used": int(d.get("credits_used") or 0) + self.run["credits_used"],
+                           "updated": int(d.get("updated") or 0) + int(result.get("updated") or 0),
+                           "kept": int(d.get("kept") or 0) + int(result.get("kept") or 0)}
+            fast["last"] = {"at": _iso(self.now), "tickers": int(result.get("tickers") or 0),
+                            "updated": int(result.get("updated") or 0), "kept": int(result.get("kept") or 0),
+                            "kept_reasons": dict(result.get("kept_reasons") or {}),
+                            "credits_used": self.run["credits_used"], "requests": self.run["requests"],
+                            "cache_hits": self.run["cache_hits"], "cache_misses": self.run["cache_misses"],
+                            "duration_ms": result.get("duration_ms")}
+        return fast
+
+    def doc(self, sources: dict[str, str], fast_result: dict | None = None) -> dict:
+        """radar_runtime.option_feed after this refresh: today's totals, the budget, the breakers, `last` (the
+        last full refresh) and `fast` (the fast refreshes; `fast_result` after one)."""
         by_source: dict[str, int] = {}
         for s in sources.values():
             by_source[s] = by_source.get(s, 0) + 1
-        for k, v in by_source.items():
-            self.day["by_source"][k] = self.day["by_source"].get(k, 0) + v
-        for k, v in self.run["fallbacks"].items():
-            self.day["fallbacks"][k] = self.day["fallbacks"].get(k, 0) + v
+        if not self.fast:                    # a fast refresh's names are counted in its own block
+            for k, v in by_source.items():
+                self.day["by_source"][k] = self.day["by_source"].get(k, 0) + v
+            for k, v in self.run["fallbacks"].items():
+                self.day["fallbacks"][k] = self.day["fallbacks"].get(k, 0) + v
         return {
             "schema": SCHEMA, "enabled": True, "mode": self.p["mode"], "reset_at": _iso(self.reset_at),
             "daily_cap": int(self.p["daily_cap"]), "remaining": self.remaining, "limit": self.limit,
             "left": int(self.left()), "disabled": self.disabled, "exhausted": self.exhausted,
             "blocked_until": _iso(self.blocked_until) if self.blocked_until and self.blocked_until > self.now else None,
             "breakers": self.breakers, "day": self.day,
-            "last": {"at": _iso(self.now), "tickers": len(sources), "by_source": by_source, **self.run},
+            "last": self._prev_last if self.fast else
+            {"at": _iso(self.now), "tickers": len(sources), "by_source": by_source, **self.run},
+            "fast": self._fast_doc(fast_result),
         }
 
 

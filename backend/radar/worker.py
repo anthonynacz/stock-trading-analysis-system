@@ -32,6 +32,15 @@ restarts on its own), running every day instead of one job per session:
 - **Option metrics:** after every successful scan (scheduled or requested) `python -m radar.options` refreshes
   the option-chain metrics of the members and warming-up names (subprocess, OPTIONS.timeout_s); a failure
   is logged and never affects the radar.
+- **Fast refreshes (display only):** in the regular session, while it waits for the next scan, every
+  OPTIONS.fast.interval_s counted from each scan's start (boundary + 2:50 and + 4:50 at 120 s) it runs the fast
+  stock prices (radar.live.refresh, in this process: one FMP batch quote into radar_runtime.fast_quotes; also
+  right after each scan) and then the fast option refresh (`python -m radar.options --fast`: MarketData's cache
+  only, radar names and some movers). A slot runs only if both can end before the next scan; each refresh skips
+  a slot within min_gap_s of its own last run; neither runs without its key / token or, for options, while the
+  stored feed is off, blocked or under its fast floor (nothing started, nothing logged). They run in this loop,
+  so they never overlap a scan, a "Scan now", a rebuild or another refresh; a slot reached late is skipped, never
+  queued. No alerts, no scan_log or pipeline_run_log rows, no snapshot write.
 - **Extended hours:** in pre-market (04:00 ET to the open) and after hours (the close to 20:00 ET), while it
   waits for the next job, `python -m radar.extended` lists the plain percentage movers of extended-hours trading
   every EXTENDED.interval_s (subprocess, EXTENDED.timeout_s). Display only (the Movers view): it never starts
@@ -61,7 +70,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, TypeVar
 
 from . import calendar_nyse as cal
-from .config import EXTENDED, HOUSEKEEPING, OPTIONS, RUNTIME, sensitivity_summary
+from .config import EXTENDED, HOUSEKEEPING, LIVE, MARKETDATA, OPTIONS, RUNTIME, sensitivity_summary
 from .tick import (
     CONTEXT_ENV,
     DEFAULT_MARKET,
@@ -103,6 +112,7 @@ TICK_CMD = (sys.executable, "-m", "radar.tick")
 OPTIONS_CMD = (sys.executable, "-m", "radar.options")
 EXTENDED_CMD = (sys.executable, "-m", "radar.extended")
 SCAN_REQUEST_TTL_S = 180     # a pending "Scan now" request older than this is dropped as expired
+FAST_OPTIONS_CMD = (*OPTIONS_CMD, "--fast")
 
 
 # ---------------------------------------------------------------- the plan (ported from radar.loop)
@@ -167,6 +177,48 @@ def next_nightly(after: float) -> float:
     day = datetime.fromtimestamp(after, cal.UTC).astimezone(cal.ET).date()
     t = at_et(day, HOUSEKEEPING["schedule_et"])
     return t if t >= after else at_et(day + timedelta(days=1), HOUSEKEEPING["schedule_et"])
+
+
+def fast_slot(now: float, s: cal.Session, fast: Mapping[str, Any] | None = None,
+              live: Mapping[str, Any] | None = None) -> float | None:
+    """The fast refresh slot due at `now` in session `s`, else None: interval_s apart from the latest scan start
+    (5-minute boundary + tick_offset_s), from the first scan to the close, and only a slot whose two refreshes
+    can end (LIVE.timeout_s + OPTIONS.fast.timeout_s + guard_s) before the next scan starts."""
+    f = OPTIONS["fast"] if fast is None else fast
+    lv = LIVE if live is None else live
+    first = s.open_epoch + 300 + RUNTIME["tick_offset_s"]
+    if now < first or now >= s.close_epoch:
+        return None
+    anchor = first + (now - first) // 300 * 300
+    k = int((now - anchor) // float(f["interval_s"]))
+    if k < 1:
+        return None
+    slot = anchor + k * float(f["interval_s"])
+    need = float(lv["timeout_s"]) + float(f["timeout_s"]) + float(f["guard_s"])
+    return slot if slot + need <= anchor + 300 else None
+
+
+def fast_feed_block(doc: Any, now: float, md: Mapping[str, Any] = MARKETDATA) -> str | None:
+    """Why the stored MarketData feed (radar_runtime.option_feed) rules out a fast refresh now, else None.
+    A credit day that has ended (reset_at passed) clears the day's stops, as MarketDataFeed does."""
+    if not isinstance(doc, dict):
+        return "no_feed"                       # no MarketData refresh yet: nothing to make faster
+    if md.get("mode") != "cached":
+        return "mode"
+    blocked = _epoch(doc.get("blocked_until"))
+    if blocked is not None and now < blocked:
+        return "ip_blocked"
+    reset = _epoch(doc.get("reset_at"))
+    if reset is not None and now >= reset:
+        return None
+    if doc.get("disabled"):
+        return str(doc["disabled"])
+    if doc.get("exhausted"):
+        return "budget"
+    left = doc.get("left")
+    if isinstance(left, (int, float)) and left <= float(md["fast_floor"]):
+        return "budget_fast"
+    return None
 
 
 def event_time(event_id: Any) -> float | None:
@@ -341,7 +393,9 @@ class Worker:
                  run_log: Any = None, env: Mapping[str, str] = os.environ,
                  tick_cmd: tuple[str, ...] = TICK_CMD,
                  refresh_options: Callable[[], dict] | None = None,
-                 scan_extended: Callable[[], dict] | None = None):
+                 scan_extended: Callable[[], dict] | None = None,
+                 fast_options: Callable[[], dict] | None = None,
+                 refresh_prices: Callable[[], dict] | None = None):
         self.store, self.clock, self.sleep, self.run_tick = store, clock, sleep, run_tick
         self.dispatch_alerts = dispatch_alerts
         self.housekeeping = housekeeping or self._run_housekeeping
@@ -350,6 +404,11 @@ class Worker:
         self.refresh_options = refresh_options     # None: no option metrics (tests); main() sets the subprocess
         self.scan_extended = scan_extended         # None: no extended-hours movers (tests); main() sets it
         self.extended_at = 0.0                     # when the last extended-hours scan started
+        self.fast_options = fast_options           # None: no fast option refresh (tests); main() sets it
+        self.options_at = 0.0                      # when the last option refresh (full or fast) started
+        self.fast_slot = 0.0                       # the last fast slot handled (run or skipped)
+        self.refresh_prices = refresh_prices       # None: no fast prices (tests); main() sets radar.live.refresh
+        self.prices_at = 0.0                       # when the last price refresh started
         self.handled_request: str | None = None    # id of the last "Scan now" request handled (runs at most once)
         self.stop = False
         self.started = 0.0
@@ -540,6 +599,7 @@ class Worker:
                     f" · {res.get('message')}" if res.get("status") not in ("ok", "closed") else "")
         if not failed and not slot.warmup:
             self._dispatch_alerts()
+            self._refresh_prices(after_scan=True)
             self._refresh_options()
         if res.get("hk_request"):
             self._on_hk_request(str(res["hk_request"]))
@@ -550,6 +610,7 @@ class Worker:
         """sleep_until(t), running "Scan now" requests that arrive meanwhile."""
         while not self.stop:
             self._poll_scan_request()
+            self._maybe_fast(t)
             self._maybe_extended(t)
             left = t - self.clock()
             if left <= 0:
@@ -574,6 +635,77 @@ class Worker:
                         {k: v for k, v in res.items() if k not in ("status", "stdout", "stderr")})
         except Exception:  # noqa: BLE001 - a display list: it never stops the radar
             logger.warning("extended-hours movers scan failed", exc_info=True)
+
+    def _maybe_fast(self, next_job_at: float) -> None:
+        """The fast refreshes of the slot due now (fast_slot): stock prices (radar.live, in this process) and
+        option quotes (radar.options --fast, a subprocess), one after the other in this loop, so a scan, a
+        "Scan now", a rebuild or another refresh is never running meanwhile. Each slot is handled once; a slot
+        reached late is skipped (never queued), and each refresh also skips a slot too soon after its own kind
+        ran (min_gap_s: the one right after a scan). Silent while neither can run (no FMP key, no MarketData
+        token, the feed off): nothing is started and nothing logged."""
+        fast = OPTIONS["fast"]
+        opts = (self.fast_options is not None and bool(fast.get("enabled"))
+                and bool(self.env.get("MARKETDATA_TOKEN", "").strip()))
+        prices = self.refresh_prices is not None and bool(LIVE.get("enabled")) and bool(
+            self.env.get("FMP_API_KEY", "").strip())
+        if not opts and not prices:
+            return
+        now = self.clock()
+        s = cal.session_for(datetime.fromtimestamp(now, cal.UTC).astimezone(cal.ET).date())
+        slot = fast_slot(now, s, fast) if s is not None else None
+        if slot is None or slot <= self.fast_slot:
+            return
+        need = float(fast["guard_s"]) + (float(LIVE["timeout_s"]) if prices else 0.0) + (
+            float(fast["timeout_s"]) if opts else 0.0)
+        if next_job_at - now < need:
+            return                             # the next job is close: this slot turns late and is skipped
+        self.fast_slot = slot
+        if now - slot > float(fast["late_s"]):
+            return
+        if prices and now - self.prices_at >= float(fast["min_gap_s"]):
+            self._refresh_prices()
+        if opts and now - self.options_at >= float(fast["min_gap_s"]):
+            self._fast_option_refresh(self.clock())
+
+    def _fast_option_refresh(self, now: float) -> None:
+        try:
+            block = fast_feed_block(self.store.get_option_feed(), now)
+        except Exception:  # noqa: BLE001 - unreadable state: skip this slot
+            block = "no_feed"
+        if block:
+            return
+        self.options_at = now
+        try:
+            res = self.fast_options() or {}
+            if res.get("status") == "off":
+                return
+            md = res.get("marketdata") or {}
+            logger.info("fast option refresh %s: %s/%s updated (%s movers), %s kept%s in %s ms%s", res.get("status"),
+                        res.get("updated", "?"), res.get("tickers", "?"), res.get("movers", "?"), res.get("kept", "?"),
+                        f" {res.get('kept_reasons')}" if res.get("kept_reasons") else "", res.get("duration_ms", "?"),
+                        f", {md.get('credits_used')} credits, {md.get('left')} left" if md else "")
+        except Exception:  # noqa: BLE001 - display only: it never stops the radar
+            logger.warning("fast option refresh failed", exc_info=True)
+
+    def _refresh_prices(self, *, after_scan: bool = False) -> None:
+        """One fast stock-price refresh (radar.live): display only, in the regular session only. After a scan it
+        gives the ring the point the next slots measure their 2 / 4 minute moves against."""
+        if self.refresh_prices is None or not LIVE.get("enabled") or not self.env.get("FMP_API_KEY", "").strip():
+            return
+        now = self.clock()
+        if after_scan:
+            s = cal.session_for(datetime.fromtimestamp(now, cal.UTC).astimezone(cal.ET).date())
+            if s is None or not s.open_epoch <= now < s.close_epoch:
+                return
+        self.prices_at = now
+        try:
+            res = self.refresh_prices() or {}
+            if res.get("status") == "error":
+                logger.info("fast prices failed (%s names); the scan's prices stay on the page", res.get("tickers"))
+            else:
+                logger.debug("fast prices %s: %s", res.get("status"), res)
+        except Exception:  # noqa: BLE001 - display only: it never stops the radar
+            logger.warning("fast price refresh failed", exc_info=True)
 
     def _poll_scan_request(self) -> None:
         getter = getattr(self.store, "get_scan_request", None)
@@ -676,6 +808,7 @@ class Worker:
             self._skip_alerts()        # recomputed entries are not news: never push them
         else:
             self._dispatch_alerts()
+        self._refresh_prices(after_scan=True)
         self._refresh_options()
         logger.info("%s %s %s, %s on radar (+%d/-%d), %s ms", kind, tick_id, res.get("status"),
                     res.get("members", "?"), len(res.get("entered") or []), len(res.get("exited") or []),
@@ -686,6 +819,7 @@ class Worker:
     def _refresh_options(self) -> None:
         if self.refresh_options is None:
             return
+        self.options_at = self.clock()
         try:
             res = self.refresh_options() or {}
             failed = res.get("failed") or []
@@ -900,6 +1034,10 @@ def main(argv: list[str] | None = None) -> int:
     worker = Worker(store, refresh_options=lambda: run_tick_subprocess(
         list(OPTIONS_CMD), float(OPTIONS["timeout_s"]), dict(os.environ)),
         scan_extended=lambda: run_tick_subprocess(list(EXTENDED_CMD), float(EXTENDED["timeout_s"]), dict(os.environ)))
+    from . import live
+    worker.refresh_prices = lambda: live.refresh(store)
+    worker.fast_options = lambda: run_tick_subprocess(list(FAST_OPTIONS_CMD), float(OPTIONS["fast"]["timeout_s"]),
+                                                      dict(os.environ), stop=lambda: worker.stop)
     install_signal_handlers(worker)
     try:
         return worker.run()

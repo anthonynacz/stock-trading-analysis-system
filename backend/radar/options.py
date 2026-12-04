@@ -1,6 +1,7 @@
 """Option-chain and liquidity metrics for the names on the radar (display and filtering only).
 
     python -m radar.options [--tickers AAA,BBB]
+    python -m radar.options --fast       # between scans: the radar's names, MarketData cache only (refresh_fast)
 
 Run by the worker as a subprocess after each successful scan (and after a "Scan now"), for the current
 members and warming-up names (or `--tickers`). For each ticker it reads Yahoo's v7 options endpoint (the
@@ -821,16 +822,140 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
     return res
 
 
+def _quote_at(doc: dict | None) -> float | None:
+    """When a row's quotes were current: its as_of minus the MarketData chain's age."""
+    try:
+        at = datetime.strptime(str((doc or {}).get("as_of")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return at.timestamp() - float(_num((doc or {}).get("quote_age_s")) or 0.0)
+
+
+def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: dict = OPTIONS,
+                 md_fetch: Any = None) -> dict:
+    """The fast refresh between scans (OPTIONS["fast"]): the radar's own names, then up to movers_per_refresh
+    plain movers (oldest reading first), from MarketData's cache only.
+
+    Only rows written today from MarketData are refreshed (a Yahoo row means the full refresh could not use
+    MarketData for that name; switching it here would reset its first IV reading). Per ticker one cached
+    request (MARKETDATA.fast_maxage_min); no live read, no Yahoo, no FMP. A miss, a failure, an empty or a not
+    newer quote keeps the row as it is ("kept"). A new row is built exactly as the full refresh builds it
+    (ticker_metrics, the source tag, iv_first and the IV change, iv_risk, the IV score) with the previous row's
+    market context and earnings dates carried. Nothing goes to radar_option_history (option_lag pairs Yahoo
+    rows only). Without a token, in live mode, or while the feed is off or under fast_floor: no request, no
+    write ("off")."""
+    t0 = time.monotonic()
+    cfg = params.get("fast") or {}
+    tok = _marketdata_token()
+    if not cfg.get("enabled") or not tok:
+        return {"status": "off", "reason": "disabled" if not cfg.get("enabled") else "no_token"}
+    from .config import MARKETDATA
+    if MARKETDATA["mode"] != "cached":
+        return {"status": "off", "reason": "mode"}
+    from .marketdata import MarketDataFeed
+    now = clock()
+    try:
+        feed_state = store.get_option_feed()
+    except Exception as e:  # noqa: BLE001 - without the budget state a fast refresh does not run
+        logger.info("options: option feed state unreadable: %s", type(e).__name__)
+        return {"status": "off", "reason": "no_feed_state"}
+    feed = MarketDataFeed(tok, feed_state, now, fetch=md_fetch, fast=True)
+    why = feed.blocked()
+    if why:
+        return {"status": "off", "reason": why}
+    state = store.load_state() or {}
+    radar_list = radar_tickers(state, int(params["max_tickers"]))
+    radar_names = set(radar_list)
+    movers = [m.get("ticker") for m in state.get("movers") or [] if isinstance(m, dict)]
+    movers = [t for t in dict.fromkeys(movers) if isinstance(t, str) and t and t not in radar_names]
+    prev = store.load_option_metrics(radar_list + movers) if radar_list or movers else {}
+    today = et_date(now)
+
+    def usable(p: dict | None) -> str | None:
+        if not p or _quote_at(p) is None or et_date(_epoch_of(p.get("as_of")) or 0) != today:
+            return "no_row_today"
+        return None if p.get("source") == "marketdata" else "yahoo_row"
+
+    kept: dict[str, str] = {}
+    syms: list[str] = []
+    for s in radar_list:
+        why = usable(prev.get(s))
+        if why:
+            kept[s] = why
+        else:
+            syms.append(s)
+    # Movers: only those with a MarketData row from today (the full refresh's rotation reads the rest), oldest
+    # reading first; the others are simply not part of this refresh.
+    ready = [t for t in movers if usable(prev.get(t)) is None]
+    ready.sort(key=lambda t: str(prev[t].get("as_of") or ""))
+    mover_syms = ready[:max(int(cfg.get("movers_per_refresh") or 0), 0)]
+    names = radar_list + mover_syms
+    syms += mover_syms
+    got: dict[str, dict] = {}
+    if syms:
+        base = baselines_for(store, (state.get("session") or {}).get("date"))
+        get_chain = feed.chains(lambda s: "radar" if s in radar_names else "mover", spot_hints(state).get)
+        with ThreadPoolExecutor(max_workers=int(params["workers"])) as pool:
+            docs = list(pool.map(lambda s: ticker_metrics(get_chain, s, now, base.get(s), params), syms))
+        for s, d in zip(syms, docs):
+            if d is None:
+                kept[s] = feed.reasons.get(s) or "no_data"
+                continue
+            tag_source(d, "marketdata", feed, s)
+            if empty_quotes(d):
+                kept[s] = "empty"
+            elif (_quote_at(d) or 0.0) <= (_quote_at(prev[s]) or 0.0):
+                kept[s] = "not_newer"          # the cache gave back what the row already has
+            else:
+                got[s] = d
+    if got:
+        try:
+            histories = store.load_iv_histories(list(got), today)
+        except Exception as e:  # noqa: BLE001 - no history: the score runs on IV vs realised vol alone
+            logger.info("options: iv history unreadable: %s", e)
+            histories = {}
+        for sym, doc in got.items():
+            carry_context(doc, prev[sym])        # catalysts, float, earnings dates, context_at: no FMP call
+            carry_earnings(doc, prev[sym], now)
+            carry_iv_first(doc, prev[sym], now)
+            doc["iv_risk"] = iv_risk(doc, now)
+            doc["iv_score"] = score_iv(doc, histories.get(sym) or [])
+        store.put_option_metrics(got, datetime.fromtimestamp(now, timezone.utc), int(params["keep_days"]))
+    reasons: dict[str, int] = {}
+    for r in kept.values():
+        reasons[r] = reasons.get(r, 0) + 1
+    res = {"status": "ok", "tickers": len(names), "movers": len(mover_syms),
+           "updated": len(got), "kept": len(kept), "kept_reasons": reasons,
+           "duration_ms": int((time.monotonic() - t0) * 1000)}
+    if syms:                                 # a request was made: the budget and the fast counters move
+        doc = feed.doc({}, fast_result=res)
+        res["marketdata"] = {"credits_used": feed.run["credits_used"], "left": doc["left"]}
+        try:
+            store.put_option_feed(doc)
+        except Exception:  # noqa: BLE001 - the counters are a bonus; the next header corrects them
+            logger.warning("options: option feed state not written", exc_info=True)
+    return res
+
+
+def _epoch_of(iso: Any) -> float | None:
+    try:
+        return datetime.strptime(str(iso), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     ap = argparse.ArgumentParser(prog="python -m radar.options", description=__doc__.splitlines()[0])
     ap.add_argument("--tickers", help="comma-separated tickers; default: the radar's members and warming-up names")
+    ap.add_argument("--fast", action="store_true",
+                    help="the fast refresh between scans: the radar's names from MarketData's cache only")
     args = ap.parse_args(argv)
     tickers = [t.strip().upper() for t in args.tickers.split(",") if t.strip()] if args.tickers else None
     from .store import RadarStore
     store = RadarStore()
     try:
-        res = refresh(store, tickers)
+        res = refresh_fast(store) if args.fast else refresh(store, tickers)
     except Exception as e:  # noqa: BLE001 - reported on stdout for the worker
         logger.exception("option metrics refresh failed")
         res = {"status": "error", "message": f"{type(e).__name__}: {e}"}

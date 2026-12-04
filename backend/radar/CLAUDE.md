@@ -61,6 +61,35 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   per ticker). `implausible_swing_sides` drops stale quotes (time value above 300% annualised volatility,
   price well under intrinsic, put-call parity off by more than 8% of the price).
 
+## Fast refreshes between scans (display only, 2026-12-04)
+
+- **Slots:** the worker's `fast_slot`: `OPTIONS.fast.interval_s` (120) after each scan start, i.e. boundary + 2:50
+  and + 4:50 (scan at + 0:50, its full option refresh right after, next scan + 5:50). A slot runs only if
+  `LIVE.timeout_s + OPTIONS.fast.timeout_s + guard_s` fit before the next scan; a slot reached > `late_s` late is
+  skipped, never queued; each refresh skips a slot within `min_gap_s` of its own last run. Both run inside the
+  worker loop, so they never overlap a scan, a "Scan now", a rebuild or each other. Regular session only.
+- **Prices** (`radar/live.py`, `config.LIVE`, in the worker process): one FMP batch `/quote` (1 request up to 600
+  names: radar names + listed movers) after each scan and in each slot, into `radar_runtime.fast_quotes`
+  (`{schema, at, source, tickers: {T: {prev_close, pts: [[epoch, price], ...]}}}`, points <= 330 s, <= 8).
+  `GET /api/radar` serves `fast_quotes` = `live.overlay(...)`: price, today, since entry, `chg_2m_pct` (reference
+  75-165 s older, nearest 120 s) and `chg_4m_pct` (180-300 s, nearest 240 s), else null. A row older than
+  `max_age_s` (300) or than the scan is not served: it ages out after the close or a failed refresh. Movers'
+  today % uses the snapshot's own prev_close and re-ranks the list; multi-day moves and setups stay per scan
+  (exact only with the pack's closes). Off without `FMP_API_KEY`.
+- **Option quotes** (`radar.options --fast`, `refresh_fast`): radar names plus `movers_per_refresh` (40) movers,
+  oldest first, only tickers whose row is from MarketData and from today; MarketData cached only with
+  `maxage=fast_maxage_min` (2 min: an older copy is what the row already has). Never Yahoo, never live, never
+  FMP context (carried from the row); a miss, failure, empty or not-newer quote keeps the row ("kept"). Same
+  document as the full refresh (`iv_first` kept, IV score, verdict inputs); not in `radar_option_history`.
+  Off without a token, in live mode, or while the stored feed is off / blocked / under its floor.
+- **Budget:** floors as credits shrink: fast movers 35k, fast radar names 30k, live 25k, movers 10k, all 2k.
+  Per day (~154 slots): radar names ~8 x 154 = ~1.2k, movers 40 x 154 = ~6.2k, plus the full refresh ~4.6k.
+  Counters: `option_feed.fast` (`last`, `day`); `option_feed.last` stays the full refresh's.
+- **Never:** engine state, the snapshot, members, events, scan_log / pipeline_run_log rows, alerts, verdicts or
+  filters (the 2 / 4 MIN moves are display only). Tests: `tests/radar/test_fast_options.py`, `test_live.py`.
+- **Unmeasured until live:** how often MarketData's cache changes within 2 minutes (the kept reasons in
+  Scanner health show it) and how fresh FMP's batch quote is in session.
+
 ## Data and experiments
 
 - **FMP** (primary: quotes, daily bars, movers, 1-minute history) allows about 300 requests a minute and
@@ -82,8 +111,8 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
     30k a day, its own state in `marketdata_budget`). The cap went 90k -> 60k so 60k + 30k leaves 10k of the 100k for
     the owner. The radar does not read the backend's state: the account-wide Remaining header already counts it.
     Both containers share the server's one IPv4 address (no IPv6 in compose), so no 403.
-  - **Estimate:** ~95 names x 79 refreshes = ~7.5k credits a day cached; live misses fill up to the floor.
-    Mode "live" for everything would be ~400k a day: Trader (100k) only works with cached.
+  - **Estimate:** measured 2026-12-04: 58 cached reads per full refresh (~8 radar names + 50 movers) = ~4.6k a
+    day. Mode "live" for everything would be ~400k a day: Trader (100k) only works with cached.
   - **Tagging:** every row has `source` / `delayed`; a source switch resets `iv_first`; `option_lag` pairs
     Yahoo rows only; the IV score notes when today's IV is MarketData against the Yahoo-captured `iv_daily`
     history (the radar never writes `iv_daily`). Greeks stay the radar's own Black-Scholes.
