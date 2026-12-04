@@ -980,7 +980,8 @@ class RadarRuntime(Base):
     (POST /api/radar/scan writes it pending, the worker runs it and records
     the outcome). `settings` holds the scan sensitivity levels set from the
     radar page (PUT /api/radar/settings). `option_feed` is the MarketData
-    option-chain budget and counters (radar/marketdata.py).
+    option-chain budget and counters (radar/marketdata.py). `fast_quotes` is the
+    fast stock-price overlay between scans (radar/live.py).
     """
 
     __tablename__ = "radar_runtime"
@@ -1003,6 +1004,9 @@ class RadarRuntime(Base):
     # Added by migration b7e2f4a9c618: the MarketData option feed (radar/marketdata.py): today's credits, the
     # breakers and the last refresh's counts per source. Written only while MARKETDATA_TOKEN is set.
     option_feed: Mapped[Optional[dict]] = mapped_column(JSON)
+    # Added by migration e4b9d2f6a170: the fast stock-price overlay (radar/live.py): the latest FMP quote of each
+    # radar name and mover plus a short ring of recent prices for the 2 / 4 minute moves. Display only.
+    fast_quotes: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
 class RadarOptionMetric(Base):

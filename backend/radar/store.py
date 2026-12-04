@@ -437,6 +437,18 @@ class RadarStore:
         with self.engine.begin() as conn:
             self._put_runtime(conn, _now(), option_feed=doc)
 
+    # ------------------------------------------------------------ fast price overlay (radar/live.py)
+
+    def get_fast_quotes(self) -> dict | None:
+        """The fast stock-price overlay (latest quotes and recent price ring), or None."""
+        with self.engine.connect() as conn:
+            doc = conn.execute(select(_RUNTIME.c.fast_quotes).where(_RUNTIME.c.id == SINGLETON_ID)).scalar()
+        return doc if isinstance(doc, dict) else None
+
+    def put_fast_quotes(self, doc: dict) -> None:
+        with self.engine.begin() as conn:
+            self._put_runtime(conn, _now(), fast_quotes=doc)
+
     # ------------------------------------------------------------ option metrics (radar/options.py)
 
     def put_option_metrics(self, metrics: dict[str, dict], as_of: datetime, keep_days: int = 7) -> None:

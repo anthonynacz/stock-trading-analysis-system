@@ -174,6 +174,26 @@ OPTIONS: dict = {
     },
 }
 
+# Fast stock prices between scans (radar/live.py): display only, never read by the engine, the verdicts or the
+# filters. One FMP batch /quote for the radar's names and the listed movers right after each scan and in the
+# fast slots (OPTIONS["fast"]: boundary + 2:50 and + 4:50), stored in radar_runtime.fast_quotes with a short
+# ring of recent prices. GET /api/radar serves it as `fast_quotes` (price, today, since entry, 2 / 4 min moves).
+# Silent no-op without FMP_API_KEY. Regular session only.
+LIVE: dict = {
+    "enabled": True,               # False: prices change only with each 5-minute scan, as before
+    "timeout_s": 8,                # one refresh (runs inside the worker: one or two HTTP requests)
+    "batch": 600,                  # symbols per /quote request (= FMP["quote_batch"]): ~350 names is one request
+    "max_tickers": 600,            # radar names first, then movers
+    "ring_s": 330,                 # price points kept per ticker (enough for the 4-minute window)
+    "max_points": 8,
+    "max_age_s": 300,              # a quote older than this is not shown (after the close, after a failed refresh)
+    # The 2 / 4 MIN moves: the latest price against the stored price whose age (seconds before the latest one) is
+    # inside the window, the one nearest the target; none inside: no value (a dash). Points come ~90-120 s apart
+    # (after the scan, + 2:50, + 4:50), so a 2-minute reference is 75-165 s old and a 4-minute one 180-300 s.
+    "windows": {"2m": {"min_s": 75, "max_s": 165, "target_s": 120},
+                "4m": {"min_s": 180, "max_s": 300, "target_s": 240}},
+}
+
 # MarketData.app (radar/marketdata.py): real-time option chains for the radar's option refresh only, Yahoo the
 # fallback per ticker. Off unless MARKETDATA_TOKEN is set in the environment. Extended hours stay on Yahoo.
 # Docs read 2026-11-28 (www.marketdata.app/docs/api/...): live chains cost 1 credit per contract returned;
