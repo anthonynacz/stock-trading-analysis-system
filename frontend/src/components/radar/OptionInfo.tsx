@@ -71,6 +71,11 @@ const FALLBACK_TEXT: Record<string, string> = {
   rate_limited: 'MarketData rate limit',
   breaker_open: 'MarketData kept failing, retried every few names',
   no_data: 'MarketData has no chain for this stock',
+  network: 'MarketData did not answer',
+  busy: 'too many MarketData requests at once',
+  symbol: 'MarketData cannot name this contract (adjusted or non-standard)',
+  no_quote: 'MarketData has no usable quote for this contract',
+  error: 'MarketData answered something unreadable',
 };
 
 export function fallbackText(reason: string | null | undefined): string {
@@ -83,7 +88,11 @@ export function fallbackText(reason: string | null | undefined): string {
  * MarketData chain older than 5 minutes. Nothing when MarketData is off: then every row is Yahoo, as the
  * Scanner health panel says.
  */
-export function QuoteDelay({ o }: { o: RadarOptionMetrics | undefined }) {
+export function QuoteDelay({
+  o,
+}: {
+  o: Pick<RadarOptionMetrics, 'source' | 'delayed' | 'quote_age_s' | 'fallback' | 'fallback_reason'> | null | undefined;
+}) {
   if (!o) return null;
   const yahoo = o.source === 'yahoo' && o.fallback;
   const oldMd = o.source === 'marketdata' && o.delayed;

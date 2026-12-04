@@ -354,6 +354,9 @@ class ResearchResultResponse(BaseModel):
     # Status flags
     enrichment_status: Optional[str] = None
     enrichment_error: Optional[str] = None
+    # Where the suggested contracts' chain came from (utils/marketdata_options.py tag); null when no chain
+    # was read on demand (HOLD) and on older rows.
+    quote_source: Optional[dict[str, Any]] = None
 
 
 # ── Deep options analysis ──────────────────────────────────────────────────
@@ -380,6 +383,7 @@ class DeepOptionsAnalysisResponse(BaseModel):
     strategy: Optional[dict[str, Any]] = None
     hidden_risks: Optional[list[dict[str, Any]]] = None
     rationale: Optional[str] = None
+    quote_source: Optional[dict[str, Any]] = None  # utils/marketdata_options.py tag; null on older rows
 
 
 # ── Universe management ──────────────────────────────────────────────────
@@ -498,6 +502,10 @@ class PositionResponse(BaseModel):
     # Codes: SIGNAL_CONFLICT, DTE_WARNING, CONVICTION_DROP, STOP_BREACH,
     #        TARGET_HIT, EXPIRED.
     health_flags: list[dict] = []
+    # How current_price of an option was marked: marketdata | yahoo | manual, mid | last, and when.
+    price_source: Optional[str] = None
+    price_basis: Optional[str] = None
+    price_as_of: Optional[datetime] = None
 
 
 # ── Multi-bagger scanner ────────────────────────────────────────────────────

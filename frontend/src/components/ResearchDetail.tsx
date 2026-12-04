@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { QuoteSource } from './ui/QuoteSource';
 import { useNavigate } from 'react-router-dom';
 import type { ResearchResult } from '../types';
 import { useTickerTrends } from '../hooks/useEdgeFlow';
@@ -357,7 +358,10 @@ export default function ResearchDetail({ result, onClose, onReanalyze, analyzing
         {/* Suggested options */}
         {result.suggested_options && result.suggested_options.length > 0 && (
           <div className="space-y-1.5">
-            <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">Suggested Options</h4>
+            <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
+              Suggested Options
+              <span className="normal-case tracking-normal font-normal"><QuoteSource tag={result.quote_source} /></span>
+            </h4>
             <SuggestedOptionsList options={result.suggested_options} />
           </div>
         )}

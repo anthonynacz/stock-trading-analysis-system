@@ -27,6 +27,22 @@ export interface StrikeRecommendation {
   explanation: string;
 }
 
+/**
+ * Where an on-demand option result's quotes came from (backend utils/marketdata_options.py): MarketData
+ * (real-time, `delayed` when the chain is older than 5 minutes) or Yahoo (~15 minutes behind). `fallback` is
+ * set only when MarketData is on and Yahoo answered instead; without a token every tag is a plain Yahoo one.
+ */
+export interface QuoteSourceTag {
+  source: 'marketdata' | 'yahoo';
+  delayed: boolean;
+  quote_age_s: number | null;
+  as_of: string | null;
+  mode?: 'cached' | 'live' | null;
+  fallback: boolean;
+  fallback_reason: string | null;
+  credits?: number;
+}
+
 export interface StrikeRiskPair {
   recommended_call: StrikeRecommendation | null;
   recommended_put: StrikeRecommendation | null;
@@ -39,6 +55,7 @@ export interface StrikeAllResult {
   conservative: StrikeRiskPair;
   moderate: StrikeRiskPair;
   aggressive: StrikeRiskPair;
+  quote_source?: QuoteSourceTag | null;
 }
 
 export interface WatchlistStrikesResult {
@@ -399,6 +416,8 @@ export interface ResearchResult {
     unusual_activity_detail: string | null;
   } | null;
   suggested_options: SuggestedOption[] | null;
+  /** Quote source of the suggested contracts' chain (null: no on-demand chain read, or an older row). */
+  quote_source?: QuoteSourceTag | null;
   // Deep-news enrichment (Tier 1)
   news_summary: string | null;
   news_clusters: {
@@ -598,6 +617,7 @@ export interface DeepOptionsAnalysis {
   strategy: StrategyRecommendation | null;
   hidden_risks: HiddenRisk[] | null;
   rationale: string | null;
+  quote_source?: QuoteSourceTag | null;
 }
 
 // ── Universe management ──────────────────────────────────────────────────
@@ -680,6 +700,10 @@ export interface Position {
   recommendation_id: number | null;
   health_flags: PositionHealthFlag[];
   notes: string | null;
+  /** How an option's current_price was marked: MarketData mid / last, Yahoo last trade, or a manual price. */
+  price_source?: 'marketdata' | 'yahoo' | 'manual' | null;
+  price_basis?: 'mid' | 'last' | null;
+  price_as_of?: string | null;
 }
 
 export interface PositionCreateRequest {
@@ -1399,6 +1423,29 @@ export interface RadarScanRequest {
 }
 
 /** `GET /api/radar` once the radar has written a snapshot. */
+/** The backend's own MarketData usage for the on-demand menus (`GET /api/radar` `ondemand_feed`; null without a token). */
+export interface OnDemandFeed {
+  enabled: boolean;
+  reset_at: string | null;
+  daily_allowance: number;
+  left: number;
+  remaining: number | null;
+  limit: number | null;
+  disabled: string | null;
+  exhausted: boolean;
+  blocked_until: string | null;
+  day: {
+    credits_used: number;
+    requests: number;
+    /** Credits by menu: options_lab, strikes, watchlist_strikes, research, positions, pnl_snapshot. */
+    by_consumer: Record<string, number>;
+    served: Record<string, { marketdata?: number; yahoo?: number }>;
+    fallbacks: Record<string, number>;
+  };
+  last: { at: string; consumer: string; ticker: string; source: string; credits: number; reason: string | null } | null;
+  last_error: { at: string; consumer: string; ticker: string; reason: string } | null;
+}
+
 export interface RadarSnapshot extends RadarState {
   /** Server-side check: session open and no scan for more than RUNTIME.stale_warning_min. */
   stale: boolean;
@@ -1409,6 +1456,8 @@ export interface RadarSnapshot extends RadarState {
   extended?: RadarExtended | null;
   /** MarketData option feed: sources, credits and fallbacks of the option refresh (null: Yahoo only). */
   option_feed?: RadarOptionFeed | null;
+  /** The backend's on-demand MarketData usage (Options Lab, strikes, Research, positions). */
+  ondemand_feed?: OnDemandFeed | null;
 }
 
 /** One stay on the radar that has ended (`GET /api/radar/history`). */

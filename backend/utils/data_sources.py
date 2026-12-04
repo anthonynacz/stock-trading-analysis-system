@@ -649,8 +649,21 @@ class DataSourceClient:
     # ------------------------------------------------------------------ #
 
     def get_options_chain(
-        self, ticker: str, *, mode: str = "default"
+        self, ticker: str, *, mode: str = "default", source: str = "yahoo", consumer: str | None = None,
     ) -> dict:
+        """Fetch options chain expirations via yfinance (default) or, opt-in, MarketData.app.
+
+        `source="marketdata"` is for the on-demand menus only (Options Lab, strike recommender, Research's
+        suggested contracts; utils/marketdata_options.py): MarketData first, this Yahoo path on any failure or
+        without MARKETDATA_TOKEN, and the result carries a `quote_source` tag. Every scheduled caller uses the
+        default and gets exactly the Yahoo result below (no tag). `consumer` names the menu in the usage counts.
+        """
+        if source == "marketdata":
+            from utils.marketdata_options import on_demand_chain
+            return on_demand_chain(ticker, mode, consumer or "other", lambda: self._yahoo_options_chain(ticker, mode))
+        return self._yahoo_options_chain(ticker, mode)
+
+    def _yahoo_options_chain(self, ticker: str, mode: str = "default") -> dict:
         """Fetch options chain expirations via yfinance.
 
         Modes:
@@ -765,15 +778,31 @@ class DataSourceClient:
             )
             return None
 
+    def get_option_contract_quote(
+        self, ticker: str, expiry: date, side: str, strike: float, *, consumer: str = "positions",
+    ) -> dict | None:
+        """The exact contract's mark from MarketData (`price`, `basis` mid | last, `bid`, `ask`, `last`, `as_of`,
+        `source`), or None: no token, the budget, a contract MarketData cannot name (adjusted / non-standard), no
+        sane quote, any failure. The caller then uses get_option_contract_price (Yahoo's last trade). `side` is
+        "call" or "put". On-demand positions refresh and, per config.PNL_SNAPSHOT_OPTION_MARK, the P&L snapshot.
+        """
+        from utils.marketdata_options import get_feed
+        feed = get_feed()
+        if feed is None:
+            return None
+        mark, _reason = feed.contract_quote(ticker, expiry, side, strike, consumer)
+        return mark
+
     @staticmethod
-    def _spread_expirations(expirations: tuple[str, ...]) -> list[str]:
+    def _spread_expirations(expirations: tuple[str, ...], today: date | None = None) -> list[str]:
         """Pick up to 8 expirations spread across DTE buckets.
 
         Buckets (days-to-expiry): 0-7, 7-21, 21-45, 45-90, 90-180, 180+.
         For each bucket, take the first available expiration. Falls back to
-        filling from the front if a bucket is empty.
+        filling from the front if a bucket is empty. `today` defaults to the UTC date (the MarketData
+        adapter passes the ET date it reads the chain for).
         """
-        today = datetime.now(timezone.utc).date()
+        today = today or datetime.now(timezone.utc).date()
         dated = []
         for exp in expirations:
             try:

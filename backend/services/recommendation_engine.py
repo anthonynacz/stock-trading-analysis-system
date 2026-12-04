@@ -127,11 +127,17 @@ class RecommendationEngine:
     # On-demand research (no persistence to recommendations table)
     # ------------------------------------------------------------------
 
-    async def analyze_single(self, ticker: str) -> dict[str, Any]:
+    async def analyze_single(self, ticker: str, *, chain_source: str = "yahoo") -> dict[str, Any]:
         """Run full analysis pipeline for one ticker.
 
         Returns a data dict with all scored fields. Does NOT persist to the
         ``recommendations`` table — the caller is responsible for storage.
+
+        ``chain_source="marketdata"`` (Research only): the suggested contracts are picked from a
+        MarketData-first chain (utils/marketdata_options.py) and the result gets a ``quote_source`` key.
+        The Greek signals keep the Yahoo chain, so conviction is scored on the same inputs as the
+        scheduled engine. The intraday rescore and rotation (which persist to ``recommendations``) use the
+        default.
         """
         today = date.today()
 
@@ -212,6 +218,7 @@ class RecommendationEngine:
             earnings_date = (
                 catalyst_window.get("earnings_date") if catalyst_window else None
             )
+            on_demand = {"consumer": "research"} if chain_source == "marketdata" else {}
             suggested_contracts = await self._options_analyzer.select_optimal_contracts(
                 ticker=ticker,
                 direction=direction,
@@ -219,6 +226,7 @@ class RecommendationEngine:
                 current_price=float(current_price) if current_price else 0.0,
                 catalyst_type=catalyst_type,
                 earnings_date=earnings_date,
+                **on_demand,
             )
 
         # ── 9. Build options snapshot dict ─────────────────────────────
@@ -241,7 +249,14 @@ class RecommendationEngine:
             ticker, action, conviction_score, len(signal_details),
         )
 
+        extra: dict[str, Any] = {}
+        if chain_source == "marketdata":
+            extra["quote_source"] = (
+                getattr(self._options_analyzer, "last_quote_source", None) if suggested_contracts or
+                action in ("BUY", "STRONG_BUY", "SELL", "STRONG_SELL") else None
+            )
         return {
+            **extra,
             "ticker": ticker,
             "action": action,
             "conviction_score": round(conviction_score, 2),

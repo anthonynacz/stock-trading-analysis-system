@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { usePositions } from '../hooks/useEdgeFlow';
 import { usePolling } from '../hooks/usePolling';
+import { PositionMark } from '../components/ui/QuoteSource';
 import {
   createPosition,
   closePosition,
@@ -547,6 +548,11 @@ function PositionCard({
           )}
         </div>
       )}
+      {isOption && position.status === 'OPEN' && position.price_source && (
+        <div className="mt-0.5 text-right leading-tight">
+          <PositionMark position={position} />
+        </div>
+      )}
     </div>
   );
 }
@@ -689,6 +695,11 @@ function PositionDetail({
             <div className="flex justify-between">
               <span className="text-text-secondary">Current</span>
               <span className="text-text-primary font-mono">{fmtCurrency(position.current_price)}</span>
+            </div>
+          )}
+          {isOption && position.status === 'OPEN' && position.price_source && (
+            <div className="col-span-2 text-right">
+              <PositionMark position={position} />
             </div>
           )}
           {position.stop_loss != null && (

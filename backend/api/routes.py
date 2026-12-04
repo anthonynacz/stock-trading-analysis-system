@@ -1480,7 +1480,8 @@ async def recommend_strikes_watchlist(
         results: dict[str, dict] = {}
         for ticker in tickers:
             try:
-                data = await analyzer.recommend_strikes_all(ticker, budget)
+                # Up to 60 tickers: MarketData's cached chains only (1 credit each), Yahoo on a miss.
+                data = await analyzer.recommend_strikes_all(ticker, budget, consumer="watchlist_strikes")
                 # Only include if at least one risk level has results
                 has_any = any(
                     data.get(level, {}).get("recommended_call") is not None
@@ -1585,6 +1586,7 @@ async def analyze_options_deep(
             directional_bias=bias,
             conviction_score=conviction,
             earnings_date=earnings_date,
+            consumer="options_lab",
         )
 
         row = DeepOptionsAnalysis(
@@ -1617,6 +1619,7 @@ async def analyze_options_deep(
             hidden_risks=_jsonable(report.get("hidden_risks")),
             iv_score=_jsonable(report.get("iv_score")),
             rationale=report.get("rationale"),
+            quote_source=_jsonable(report.get("quote_source")),
         )
         db.add(row)
         await db.commit()
@@ -1781,7 +1784,7 @@ async def recommend_strikes(
     client = DataSourceClient()
     try:
         analyzer = OptionsAnalyzer(db, client)
-        result = await analyzer.recommend_strikes(ticker.upper(), risk, budget)
+        result = await analyzer.recommend_strikes(ticker.upper(), risk, budget, consumer="strikes")
         return result
     finally:
         client.close()
@@ -1798,7 +1801,7 @@ async def recommend_strikes_all(
     client = DataSourceClient()
     try:
         analyzer = OptionsAnalyzer(db, client)
-        result = await analyzer.recommend_strikes_all(ticker.upper(), budget)
+        result = await analyzer.recommend_strikes_all(ticker.upper(), budget, consumer="strikes")
         return result
     finally:
         client.close()
@@ -2391,11 +2394,13 @@ async def analyze_ticker(
 
     await db.commit()
 
-    # Run scoring engine (does NOT write to recommendations table)
+    # Run scoring engine (does NOT write to recommendations table). The suggested contracts come from a
+    # MarketData-first chain (user-owned research_results only); the options_snapshots row above, the IV
+    # reading it may write to iv_daily and the Greek signals stay on Yahoo.
     engine = RecommendationEngine(
         db, data_client, tracker, earnings_svc, scanner, analyzer,
     )
-    result = await engine.analyze_single(ticker)
+    result = await engine.analyze_single(ticker, chain_source="marketdata")
 
     # Persist to research_results
     research = ResearchResult(
@@ -2428,6 +2433,7 @@ async def analyze_ticker(
         ),
         options_data=_jsonable(result["options_data"]),
         suggested_options=_jsonable(result["suggested_contracts"]),
+        quote_source=_jsonable(result.get("quote_source")),
         enrichment_status="PENDING",
     )
     db.add(research)
@@ -2591,6 +2597,9 @@ def _compute_position_fields(
         is_on_watchlist=is_on_watchlist,
         recommendation=rec_response,
         health_flags=health_flags,
+        price_source=pos.price_source,
+        price_basis=pos.price_basis,
+        price_as_of=pos.price_as_of,
     )
 
 
@@ -3026,6 +3035,9 @@ async def update_position(
         pos.notes = body.notes
     if body.current_price is not None:
         pos.current_price = body.current_price
+        if pos.position_type in ("CALL", "PUT"):
+            pos.price_source, pos.price_basis = "manual", None
+            pos.price_as_of = datetime.now(timezone.utc)
 
     await db.commit()
     await db.refresh(pos)
@@ -3089,7 +3101,8 @@ async def refresh_position_price(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Refresh the current stock price for a position via yfinance."""
+    """Refresh one position's price: a stock via yfinance; an option at the exact contract's MarketData mid
+    (Yahoo's last trade when MarketData cannot price it; services/pnl.mark_option_positions)."""
     import asyncio
 
     pos = await _owned_position(db, id_, user)
@@ -3106,6 +3119,16 @@ async def refresh_position_price(
         pos.current_price = Decimal(str(price))
         await db.commit()
         await db.refresh(pos)
+    elif pos.position_type in ("CALL", "PUT") and pos.status == "OPEN":
+        from services.pnl import mark_option_positions
+
+        client = DataSourceClient()
+        try:
+            if await mark_option_positions([pos], client, use_marketdata=True, consumer="positions"):
+                await db.commit()
+                await db.refresh(pos)
+        finally:
+            client.close()
 
     watchlist_tickers, rec_map = await _get_watchlist_context(db, {pos.ticker}, user=user)
     return _compute_position_fields(pos, watchlist_tickers, rec_map)
@@ -3138,15 +3161,13 @@ async def refresh_all_positions(
     stock_tickers = sorted({
         p.ticker for p in positions if p.position_type == "STOCK"
     })
-    option_tickers = sorted({
-        p.ticker for p in positions if p.position_type in ("CALL", "PUT")
-    })
+
+    from services.pnl import mark_option_positions
 
     client = DataSourceClient()
     loop = asyncio.get_event_loop()
     stock_prices: dict[str, float] = {}
-    chains: dict[str, dict] = {}
-
+    updated = 0
     try:
         for tk in stock_tickers:
             try:
@@ -3156,66 +3177,16 @@ async def refresh_all_positions(
                     stock_prices[tk] = float(p)
             except Exception:
                 logger_refresh.exception("refresh_all: stock fetch failed for %s", tk)
-
-        for tk in option_tickers:
-            try:
-                ch = await loop.run_in_executor(
-                    None,
-                    lambda t=tk: client.get_options_chain(t, mode="spread"),
-                )
-                chains[tk] = ch or {}
-            except Exception:
-                logger_refresh.exception("refresh_all: chain fetch failed for %s", tk)
+        for pos in positions:
+            if pos.position_type == "STOCK":
+                price = stock_prices.get(pos.ticker)
+                if price is not None:
+                    pos.current_price = Decimal(str(round(price, 2)))
+                    updated += 1
+        # Options: the exact contract's MarketData mid (user-pressed refresh), Yahoo's last trade otherwise.
+        updated += await mark_option_positions(positions, client, use_marketdata=True, consumer="positions")
     finally:
         client.close()
-
-    updated = 0
-    for pos in positions:
-        if pos.position_type == "STOCK":
-            price = stock_prices.get(pos.ticker)
-            if price is not None:
-                pos.current_price = Decimal(str(round(price, 2)))
-                updated += 1
-        else:
-            # CALL or PUT — try spread chain first, fall back to direct
-            # per-expiry lookup since the spread only returns 8 bucketed
-            # expirations and a user's contract may not be among them.
-            if not pos.expiry or not pos.strike_price:
-                continue
-            expiry_str = pos.expiry.isoformat()
-            side = "calls" if pos.position_type == "CALL" else "puts"
-            target_strike = float(pos.strike_price)
-            last_price: float | None = None
-
-            ch = chains.get(pos.ticker, {})
-            chain_map = ch.get("chains", {}) if isinstance(ch, dict) else {}
-            exp_chain = chain_map.get(expiry_str) if chain_map else None
-            if exp_chain:
-                for c in exp_chain.get(side, []):
-                    strike = c.get("strike")
-                    if strike is None:
-                        continue
-                    if abs(float(strike) - target_strike) < 0.01:
-                        lp = c.get("lastPrice")
-                        if lp is not None and float(lp) > 0:
-                            last_price = float(lp)
-                        break
-
-            if last_price is None:
-                # Targeted per-expiry yfinance lookup
-                fallback_client = DataSourceClient()
-                try:
-                    last_price = await loop.run_in_executor(
-                        None,
-                        fallback_client.get_option_contract_price,
-                        pos.ticker, expiry_str, target_strike, side,
-                    )
-                finally:
-                    fallback_client.close()
-
-            if last_price is not None and last_price > 0:
-                pos.current_price = Decimal(str(round(last_price, 2)))
-                updated += 1
 
     if updated > 0:
         await db.commit()
@@ -4080,9 +4051,21 @@ async def radar_snapshot(
                if isinstance(x, dict) and x.get("ticker")]
     options = await run_in_threadpool(_radar_options, store, tickers)
     option_feed = await run_in_threadpool(_radar_option_feed, store)
+    ondemand_feed = await run_in_threadpool(_ondemand_feed)
     return {**state, "stale": radar_is_stale(state, datetime.now(timezone.utc)),
             "options": _jsonable(options), "scan_request": scan_request, "extended": extended,
-            "option_feed": option_feed}
+            "option_feed": option_feed, "ondemand_feed": ondemand_feed}
+
+
+def _ondemand_feed() -> dict | None:
+    """The backend's own MarketData usage (utils/marketdata_options.py: Options Lab, strikes, Research,
+    positions, P&L snapshot), shown next to the radar's in Scanner health; None without a token."""
+    try:
+        from utils.marketdata_options import usage
+        return usage()
+    except Exception:  # noqa: BLE001
+        logger.warning("On-demand MarketData usage unreadable", exc_info=True)
+        return None
 
 
 def _radar_saved_settings(store) -> dict | None:
