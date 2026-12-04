@@ -833,7 +833,8 @@ def _quote_at(doc: dict | None) -> float | None:
 
 def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: dict = OPTIONS,
                  md_fetch: Any = None) -> dict:
-    """The fast refresh between scans (OPTIONS["fast"]): the radar's own names from MarketData's cache only.
+    """The fast refresh between scans (OPTIONS["fast"]): the radar's own names, then up to movers_per_refresh
+    plain movers (oldest reading first), from MarketData's cache only.
 
     Only rows written today from MarketData are refreshed (a Yahoo row means the full refresh could not use
     MarketData for that name; switching it here would reset its first IV reading). Per ticker one cached
@@ -863,24 +864,37 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
     if why:
         return {"status": "off", "reason": why}
     state = store.load_state() or {}
-    names = radar_tickers(state, int(params["max_tickers"]))
-    prev = store.load_option_metrics(names) if names else {}
+    radar_list = radar_tickers(state, int(params["max_tickers"]))
+    radar_names = set(radar_list)
+    movers = [m.get("ticker") for m in state.get("movers") or [] if isinstance(m, dict)]
+    movers = [t for t in dict.fromkeys(movers) if isinstance(t, str) and t and t not in radar_names]
+    prev = store.load_option_metrics(radar_list + movers) if radar_list or movers else {}
     today = et_date(now)
+
+    def usable(p: dict | None) -> str | None:
+        if not p or _quote_at(p) is None or et_date(_epoch_of(p.get("as_of")) or 0) != today:
+            return "no_row_today"
+        return None if p.get("source") == "marketdata" else "yahoo_row"
+
     kept: dict[str, str] = {}
     syms: list[str] = []
-    for s in names:
-        p = prev.get(s)
-        at = _quote_at(p)
-        if not p or at is None or et_date(_epoch_of(p.get("as_of")) or 0) != today:
-            kept[s] = "no_row_today"
-        elif p.get("source") != "marketdata":
-            kept[s] = "yahoo_row"
+    for s in radar_list:
+        why = usable(prev.get(s))
+        if why:
+            kept[s] = why
         else:
             syms.append(s)
+    # Movers: only those with a MarketData row from today (the full refresh's rotation reads the rest), oldest
+    # reading first; the others are simply not part of this refresh.
+    ready = [t for t in movers if usable(prev.get(t)) is None]
+    ready.sort(key=lambda t: str(prev[t].get("as_of") or ""))
+    mover_syms = ready[:max(int(cfg.get("movers_per_refresh") or 0), 0)]
+    names = radar_list + mover_syms
+    syms += mover_syms
     got: dict[str, dict] = {}
     if syms:
         base = baselines_for(store, (state.get("session") or {}).get("date"))
-        get_chain = feed.chains(lambda s: "radar", spot_hints(state).get)
+        get_chain = feed.chains(lambda s: "radar" if s in radar_names else "mover", spot_hints(state).get)
         with ThreadPoolExecutor(max_workers=int(params["workers"])) as pool:
             docs = list(pool.map(lambda s: ticker_metrics(get_chain, s, now, base.get(s), params), syms))
         for s, d in zip(syms, docs):
@@ -910,7 +924,8 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
     reasons: dict[str, int] = {}
     for r in kept.values():
         reasons[r] = reasons.get(r, 0) + 1
-    res = {"status": "ok", "tickers": len(names), "updated": len(got), "kept": len(kept), "kept_reasons": reasons,
+    res = {"status": "ok", "tickers": len(names), "movers": len(mover_syms),
+           "updated": len(got), "kept": len(kept), "kept_reasons": reasons,
            "duration_ms": int((time.monotonic() - t0) * 1000)}
     if syms:                                 # a request was made: the budget and the fast counters move
         doc = feed.doc({}, fast_result=res)

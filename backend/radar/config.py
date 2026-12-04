@@ -159,18 +159,23 @@ OPTIONS: dict = {
     "grade": {"good": {"oi": 2000, "spread_pct": 10.0, "ntm_volume": 500},
               "fair": {"oi": 300, "spread_pct": 25.0, "ntm_volume": 0}},
     # Fast refresh between scans (`python -m radar.options --fast`, run by the worker): the radar's own names
-    # (members, warming up, active trending, today's exits) re-read every interval_s from MarketData's cache
-    # only: never Yahoo, never a live read, never FMP; a ticker without a newer cached quote keeps its row.
-    # Regular session only, and only with MARKETDATA_TOKEN set and the feed on (mode "cached"). Slots are
-    # interval_s apart from each scan's start (5-minute boundary + RUNTIME.tick_offset_s): with 120 s, about 2
-    # and 4 minutes after it, i.e. boundary + 2:50 and + 4:50, the next scan at + 5:50.
+    # (members, warming up, active trending, today's exits) and movers_per_refresh movers re-read every interval_s
+    # from MarketData's cache only: never Yahoo, never a live read, never FMP; a ticker without a newer cached
+    # quote keeps its row. Regular session only, and only with MARKETDATA_TOKEN set and the feed on (mode
+    # "cached"). Slots are interval_s apart from each scan's start (5-minute boundary + RUNTIME.tick_offset_s):
+    # with 120 s, boundary + 2:50 and + 4:50, the next scan at + 5:50. The fast price refresh (LIVE) shares them.
     "fast": {
         "enabled": True,           # False: only the full refresh after each scan, exactly as before
         "interval_s": 120,         # cadence inside each 5-minute cycle
-        "timeout_s": 30,           # hard cap on one fast refresh (worker subprocess timeout)
-        "guard_s": 10,             # a slot runs only if it ends (timeout_s + guard_s) before the next scan
+        "timeout_s": 40,           # hard cap on one fast option refresh (worker subprocess timeout)
+        # A slot runs only if LIVE.timeout_s + timeout_s + guard_s fit before the next scan starts.
+        "guard_s": 10,
         "late_s": 45,              # a slot the worker reaches later than this (a long scan) is skipped
-        "min_gap_s": 60,           # ...as is one this soon after any option refresh started (full or fast)
+        "min_gap_s": 60,           # ...as is one this soon after the same kind of refresh started
+        # Movers per fast refresh: the oldest readings first among those with a MarketData row from today (the
+        # full refresh's rotation, MOVERS.options_per_refresh, puts them there). 40 x ~154 slots = ~6.2k credits
+        # a day at most; ~50 names in 4 workers take ~15 s, well inside timeout_s.
+        "movers_per_refresh": 40,
     },
 }
 
@@ -224,9 +229,11 @@ MARKETDATA: dict = {
     "live_floor": 25_000,          # no live reads at or below this
     "movers_floor": 10_000,        # movers on Yahoo at or below this
     "reserve": 2_000,              # nothing on MarketData at or below this, until the 09:30 ET reset
-    # Fast refreshes (OPTIONS["fast"]) stop first: at or below fast_floor (above live_floor), so the order as
-    # credits shrink is fast refreshes, live reads, movers, everything. ~8 radar names x ~154 fast refreshes a
-    # session = ~1.2k credits a day (1 per cached request that answers; a 204 is free); 45 names (max_tickers) ~7k.
+    # Fast refreshes (OPTIONS["fast"]) stop first: their movers at fast_movers_floor, their radar names at
+    # fast_floor (both above live_floor), so the order as credits shrink is fast movers, fast radar names, live
+    # reads, movers, everything. Per day (~154 fast slots, 1 credit per cached request that answers, a 204 free):
+    # ~8 radar names = ~1.2k (45 names, max_tickers: ~7k) plus up to 40 movers = ~6.2k.
+    "fast_movers_floor": 35_000,
     "fast_floor": 30_000,
     # Fast refreshes ask for a copy at most this old: one older than the interval is what the last refresh
     # already stored (no credit spent on a repeat); the full refresh keeps cached_maxage_min.

@@ -10,7 +10,8 @@ Request pattern per ticker and refresh (config.MARKETDATA):
 - a cache miss (204, free) of a radar name, or mode "live": the expiry list (1 credit), the front expiry live with
   the same strikes, and the ~30-day / swing expiries with only the at-the-money pair (1 credit per contract).
 - a fast refresh between scans (MarketDataFeed(fast=True), radar.options.refresh_fast): the cached request only,
-  maxage=fast_maxage_min; a miss is never read live; it stops first as credits shrink (fast_floor).
+  maxage=fast_maxage_min; a miss is never read live; it stops first as credits shrink (its movers at
+  fast_movers_floor, its radar names at fast_floor).
 Any failure (HTTP error, 401/402/403/429, no data, a stale chain, an open breaker, the budget spent) returns None:
 the routing in radar/options.py then reads that ticker from Yahoo.
 
@@ -252,6 +253,8 @@ class MarketDataFeed:
             return "budget"
         if self.fast and left <= float(self.p["fast_floor"]):
             return "budget_fast"
+        if self.fast and tier != "radar" and left <= float(self.p["fast_movers_floor"]):
+            return "budget_fast_movers"
         if tier != "radar" and left <= float(self.p["movers_floor"]):
             return "budget_movers"
         if live and left <= float(self.p["live_floor"]):

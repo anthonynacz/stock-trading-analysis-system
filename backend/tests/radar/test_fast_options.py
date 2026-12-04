@@ -29,7 +29,7 @@ LATER = NOW + 120                                      # the fast refresh, 2 min
 # ---------------------------------------------------------------- the slots
 
 def slot(now: str, s=MON) -> str | None:
-    got = worker_mod.fast_option_slot(at(now), s)
+    got = worker_mod.fast_slot(at(now), s)
     return iso(int(got)) if got is not None else None
 
 
@@ -40,7 +40,7 @@ def test_two_fast_slots_per_cycle_two_and_four_minutes_after_each_scan_start():
     assert slot("2026-09-28T14:09:50Z") == slot("2026-09-28T14:10:49Z") == "2026-09-28T14:09:50Z"
     assert slot("2026-09-28T14:10:50Z") is None                     # the next scan's start
     # A third slot (+6:00) would not end before the next scan: never planned.
-    assert worker_mod.fast_option_slot(at("2026-09-28T14:10:40Z"), MON, {**FAST, "interval_s": 90}) is None
+    assert worker_mod.fast_slot(at("2026-09-28T14:10:40Z"), MON, {**FAST, "interval_s": 90}) is None
 
 
 def test_regular_session_only():
@@ -213,20 +213,24 @@ def fast(store, md: MD, at_: float = LATER) -> dict:
     return options.refresh_fast(store, clock=lambda: at_, md_fetch=md)
 
 
-def test_fast_refresh_reads_the_radar_names_from_the_cache_only(radar_store, full, no_yahoo_no_fmp):
+def syms(md: MD) -> list[str]:
+    return sorted(u.rsplit("/", 2)[-2] for u, _ in md.calls)
+
+
+def test_fast_refresh_reads_radar_names_and_movers_from_the_cache_only(radar_store, full, no_yahoo_no_fmp):
     full()
     before = radar_store.load_option_metrics()
     hist = len(radar_store.load_option_history())
     md = MD()
     res = fast(radar_store, md)
-    assert res["status"] == "ok" and res["updated"] == 2 and res["kept"] == 0 and res["tickers"] == 2
-    # One cached request per radar name, maxage 2min, no expiry list (live), the mover not touched.
-    assert sorted(u.rsplit("/", 2)[-2] for u, _ in md.calls) == ["AAA", "BBB"]
+    assert res["status"] == "ok" and res["updated"] == 3 and res["kept"] == 0
+    assert res["tickers"] == 3 and res["movers"] == 1
+    # One cached request per name, maxage 2min, no expiry list (live).
+    assert syms(md) == ["AAA", "BBB", "MMM"]
     assert all(p["mode"] == "cached" and p["maxage"] == "2min" for _, p in md.calls)
     assert not [u for u, _ in md.calls if "/expirations/" in u]
     rows = radar_store.load_option_metrics()
-    assert rows["MMM"] == before["MMM"]
-    for t in ("AAA", "BBB"):
+    for t in ("AAA", "BBB", "MMM"):
         new, old = rows[t], before[t]
         assert new["as_of"] == iso(int(LATER)) and old["as_of"] == iso(int(NOW))
         assert set(new) == set(old)                             # the same document as the full refresh
@@ -240,30 +244,54 @@ def test_fast_refresh_reads_the_radar_names_from_the_cache_only(radar_store, ful
 def test_a_cache_miss_keeps_the_row_and_spends_nothing(radar_store, full, no_yahoo_no_fmp):
     full()
     before = radar_store.load_option_metrics()
-    md = MD({"AAA": [204], "BBB": [204]})
+    md = MD({"AAA": [204], "BBB": [204], "MMM": [204]})
     res = fast(radar_store, md)
-    assert res["updated"] == 0 and res["kept_reasons"] == {"cache_miss": 2}
-    assert len(md.calls) == 2                                   # one cached request each, no live read
+    assert res["updated"] == 0 and res["kept_reasons"] == {"cache_miss": 3}
+    assert len(md.calls) == 3                                   # one cached request each, no live read
     assert radar_store.load_option_metrics() == before
     feed = radar_store.get_option_feed()
-    assert feed["fast"]["last"]["credits_used"] == 0 and feed["fast"]["last"]["cache_misses"] == 2
+    assert feed["fast"]["last"]["credits_used"] == 0 and feed["fast"]["last"]["cache_misses"] == 3
 
 
 def test_a_quote_no_newer_than_the_row_is_kept(radar_store, full, no_yahoo_no_fmp):
     full()
     before = radar_store.load_option_metrics()
     res = fast(radar_store, MD(), at_=NOW)                      # the same copy the full refresh stored
-    assert res["kept_reasons"] == {"not_newer": 2} and radar_store.load_option_metrics() == before
+    assert res["kept_reasons"] == {"not_newer": 3} and radar_store.load_option_metrics() == before
 
 
 def test_yahoo_rows_and_rows_of_another_day_are_left_alone(radar_store, full, no_yahoo_no_fmp):
     full(MD({"BBB": [500]}))                                    # BBB fell back to Yahoo
     md = MD()
     res = fast(radar_store, md)
-    assert res["kept_reasons"] == {"yahoo_row": 1} and [u.rsplit("/", 2)[-2] for u, _ in md.calls] == ["AAA"]
+    assert res["kept_reasons"] == {"yahoo_row": 1} and syms(md) == ["AAA", "MMM"]
     md = MD()
     res = fast(radar_store, md, at_=NOW + 86_400)               # tomorrow: no row of today yet
     assert res["updated"] == 0 and md.calls == []
+
+
+def test_movers_rotate_oldest_first_and_stop_before_the_radar_names(radar_store, full, no_yahoo_no_fmp, monkeypatch):
+    st = state_doc()
+    st["movers"] = [{"ticker": "MMM", "price": 10.0}, {"ticker": "NNN", "price": 10.0}, {"ticker": "OOO", "price": 10.0}]
+    commit(radar_store, st)
+    full()
+    rows = radar_store.load_option_metrics()
+    # NNN was read longest ago, OOO has no row from today (the full refresh's rotation reads it later).
+    radar_store.put_option_metrics({"NNN": {**rows["NNN"], "as_of": iso(int(NOW) - 600)}},
+                                   datetime.fromtimestamp(NOW, timezone.utc))
+    radar_store.put_option_metrics({"OOO": {**rows["OOO"], "as_of": iso(int(NOW) - 86_400)}},
+                                   datetime.fromtimestamp(NOW, timezone.utc))
+    monkeypatch.setitem(OPTIONS["fast"], "movers_per_refresh", 1)
+    md = MD()
+    res = fast(radar_store, md)
+    assert syms(md) == ["AAA", "BBB", "NNN"] and res["movers"] == 1
+    # Under the fast movers floor (still above the radar names' one): the movers are kept, the radar names read.
+    feed = copy.deepcopy(radar_store.get_option_feed())
+    feed["day"]["credits_used"] = MARKETDATA["daily_cap"] - MARKETDATA["fast_movers_floor"]
+    radar_store.put_option_feed(feed)
+    md = MD()
+    res = fast(radar_store, md, at_=LATER + 120)
+    assert syms(md) == ["AAA", "BBB"] and res["kept_reasons"]["budget_fast_movers"] == 1
 
 
 def test_context_and_earnings_are_carried_without_fmp(radar_store, full, no_yahoo_no_fmp):
@@ -287,11 +315,11 @@ def test_the_feed_document_keeps_the_full_refresh_and_counts_the_fast_ones(radar
     fast(radar_store, MD())
     doc = radar_store.get_option_feed()
     assert doc["last"] == full_doc["last"] and doc["day"]["by_source"] == full_doc["day"]["by_source"]
-    assert doc["day"]["credits_used"] == full_doc["day"]["credits_used"] + 2
+    assert doc["day"]["credits_used"] == full_doc["day"]["credits_used"] + 3
     f = doc["fast"]
     assert f["enabled"] is True and f["interval_s"] == FAST["interval_s"] and f["maxage_min"] == 2
-    assert f["last"]["at"] == iso(int(LATER)) and f["last"]["updated"] == 2 and f["last"]["kept"] == 0
-    assert f["day"] == {"runs": 1, "credits_used": 2, "updated": 2, "kept": 0}
+    assert f["last"]["at"] == iso(int(LATER)) and f["last"]["updated"] == 3 and f["last"]["kept"] == 0
+    assert f["day"] == {"runs": 1, "credits_used": 3, "updated": 3, "kept": 0}
     # The next full refresh carries the fast block.
     _ARM.clear()
     options.refresh(radar_store, fetch=Yahoo(NOW), clock=lambda: LATER + 60, md_fetch=MD())
