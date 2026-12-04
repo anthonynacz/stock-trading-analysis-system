@@ -1324,6 +1324,27 @@ export interface RadarOptionFeed {
   fast?: RadarFastRefresh | null;
 }
 
+/** One ticker of the fast price overlay: the latest FMP quote and the moves computed from it. */
+export interface RadarLiveRow {
+  price: number;
+  at: string;
+  chg_day_pct: number | null;
+  /** Members only: raw price change since the entry price (not direction-adjusted). */
+  since_entry_pct: number | null;
+  /** Move against the stored price ~2 / ~4 minutes earlier; null (a dash) without a reference in the window. */
+  chg_2m_pct: number | null;
+  chg_4m_pct: number | null;
+}
+
+/** `GET /api/radar` `fast_quotes`: refreshed ~every 2 minutes between scans; rows age out after `max_age_s`. */
+export interface RadarFastQuotes {
+  at: string | null;
+  age_s: number | null;
+  source: string | null;
+  max_age_s: number;
+  rows: Record<string, RadarLiveRow>;
+}
+
 /** `option_feed.fast`: the switch and cadence, today's totals and the last fast refresh. */
 export interface RadarFastRefresh {
   enabled: boolean;
@@ -1481,6 +1502,8 @@ export interface RadarSnapshot extends RadarState {
   extended?: RadarExtended | null;
   /** MarketData option feed: sources, credits and fallbacks of the option refresh (null: Yahoo only). */
   option_feed?: RadarOptionFeed | null;
+  /** Fast price overlay between scans (backend radar/live.py; display only, never in verdicts or filters). */
+  fast_quotes?: RadarFastQuotes | null;
   /** The backend's on-demand MarketData usage (Options Lab, strikes, Research, positions). */
   ondemand_feed?: OnDemandFeed | null;
 }

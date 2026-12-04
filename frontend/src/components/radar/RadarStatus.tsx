@@ -85,6 +85,8 @@ export function RadarStatusBar({ c, st, f }: StatusProps) {
   const tick = toMs(st?.tick_id);
   const next = toMs(st?.next_tick_at);
   const level = f ? f.level : 'none';
+  const fastAt = toMs(st?.fast_quotes?.at);
+  const fastShown = Object.keys(st?.fast_quotes?.rows ?? {}).length > 0;
 
   return (
     <div className="bg-card border border-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-text-secondary">
@@ -102,6 +104,14 @@ export function RadarStatusBar({ c, st, f }: StatusProps) {
           <span className="font-semibold text-text-primary">Updated {fmtAgo(c.t - (toMs(st.generated_at) ?? tick))}</span>
           {st.status === 'closed' ? ' · checked at ' : ' · scan of '}
           {etParts(tick).date === c.today ? fmtEt(tick) : fmtEtDay(tick)}
+        </span>
+      )}
+      {st && c.scanning && fastAt !== null && fastShown && (
+        <span
+          className="cursor-help"
+          title="Prices, today's moves and the 2 / 4 min columns refresh about every 2 minutes between scans. Display only: stocks enter and leave the radar only with the 5-minute scan."
+        >
+          Prices {fmtAgo(c.t - fastAt)}
         </span>
       )}
       {st && c.scanning && next !== null && next > c.t && <span>Next scan ≈ {fmtEt(next)}</span>}

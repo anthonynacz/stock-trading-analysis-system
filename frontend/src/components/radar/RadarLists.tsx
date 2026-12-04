@@ -1,3 +1,4 @@
+import { fresher, type LiveRows } from './live';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { RadarExit, RadarHeating, RadarOptionMetrics, RadarTrend } from '../../types';
@@ -63,8 +64,11 @@ export function RadarHeatingList({
   items,
   options,
   now,
+  live,
 }: {
   items: RadarHeating[];
+  /** Fast price overlay by ticker (display only). */
+  live?: LiveRows;
   options?: Record<string, RadarOptionMetrics>;
   /** Client clock (ms), for the entry verdict. */
   now: number;
@@ -74,13 +78,15 @@ export function RadarHeatingList({
     <ul className="divide-y divide-border">
       {sorted.map((h) => {
         const since = toMs(h.since);
+        const lv = live?.[h.ticker];
+        const today = fresher(lv?.chg_day_pct, h.chg_day_pct);
         return (
           <li key={`${h.ticker}|${h.direction}`} className="flex justify-between gap-3 py-2.5 text-sm text-text-secondary">
             <div className="min-w-0">
               <div className="leading-snug">
                 <DirArrow dir={h.direction} /> <TickerLink ticker={h.ticker} muted />
                 {h.name && <span className="text-text-secondary/80"> {h.name}</span>}
-                <span className={`tabular-nums ${signClass(h.chg_day_pct)}`}> · {fmtMove(h.chg_day_pct)} today</span>
+                <span className={`tabular-nums ${signClass(today)}`}> · {fmtMove(today)} today</span>
                 {h.intensity !== null && h.intensity !== undefined && (
                   <span className="tabular-nums"> · intensity {fmtIntensity(h.intensity)}</span>
                 )}
@@ -95,7 +101,7 @@ export function RadarHeatingList({
               )}
             </div>
             <div className="text-xs text-right whitespace-nowrap tabular-nums">
-              {fmtRadarPrice(h.price)}
+              {fmtRadarPrice(lv?.price ?? h.price)}
               {since !== null && <span className="block">since {fmtEt(since)}</span>}
             </div>
           </li>
@@ -164,8 +170,11 @@ export function RadarTrendingList({
   options,
   now,
   dimmed,
+  live,
 }: {
   items: RadarTrend[];
+  /** Fast price overlay by ticker (display only). */
+  live?: LiveRows;
   options?: Record<string, RadarOptionMetrics>;
   /** Client clock (ms), for the entry verdict. */
   now: number;
@@ -188,7 +197,10 @@ export function RadarTrendingList({
               <div className="leading-snug">
                 <DirArrow dir={t.direction} /> <TickerLink ticker={t.ticker} />
                 {t.name && <span className="text-text-secondary"> {t.name}</span>}
-                <span className={`font-semibold tabular-nums ${signClass(t.chg_day_pct)}`}> {fmtMove(t.chg_day_pct)} today</span>
+                <span className={`font-semibold tabular-nums ${signClass(fresher(live?.[t.ticker]?.chg_day_pct, t.chg_day_pct))}`}>
+                  {' '}
+                  {fmtMove(fresher(live?.[t.ticker]?.chg_day_pct, t.chg_day_pct))} today
+                </span>
                 {t.move_since_flag_pct !== null && (
                   <span className="text-text-secondary tabular-nums"> · {fmtMove(t.move_since_flag_pct)} since listed</span>
                 )}
