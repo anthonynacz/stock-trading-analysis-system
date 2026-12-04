@@ -6,7 +6,7 @@ import { fmtDuration, fmtEt, toMs } from './clock';
 import { exitText, fmtIntensity, fmtMove, fmtRadarPrice, signClass, tickerHref } from './model';
 import { DirArrow } from './DirArrow';
 import { DEFAULT_EXIT_RULES, exitRuleText, type ExitRules } from './exitRules';
-import { CatalystLine, IvBadge, OptionChip, QuoteDelay } from './OptionInfo';
+import { CatalystLine, IvBadge, OptionChip, QuoteAge, QuoteDelay } from './OptionInfo';
 import VerdictBadge from './VerdictBadge';
 import { isExtended } from './extended';
 
@@ -152,6 +152,7 @@ export function RadarExitList({
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                   <IvBadge o={options[x.ticker]} direction={x.direction} holder />
                   <QuoteDelay o={options[x.ticker]} />
+                  <QuoteAge o={options[x.ticker]} />
                   <CatalystLine o={options[x.ticker]} />
                 </div>
               )}

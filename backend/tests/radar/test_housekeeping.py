@@ -595,7 +595,7 @@ def test_retention_three_calendar_months_with_boundary_month(history):
     alive = {gen_key(MT, r) for r in all_rows if r["tick"] >= cutoff}
     assert set(keys(MT, env.hot(MT))) | set(keys(MT, env.backups(MT))) == alive
     assert rep["tables"][EV]["purge_rows"] > 0 and rep["tables"][SC]["purge_rows"] > 0
-    assert rep["retention_only"] == {"radar_table_metrics": 1, "radar_housekeeping_runs": 1}
+    assert rep["retention_only"] == {"radar_table_metrics": 1, "radar_housekeeping_runs": 1, "radar_option_shadow": 0}
     with env.store.engine.connect() as c:
         assert c.execute(select(func.count()).select_from(RadarHousekeepingRun.__table__)
                          .where(RadarHousekeepingRun.__table__.c.run_id == "hk-old")).scalar() == 0

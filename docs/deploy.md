@@ -53,7 +53,9 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
 - **By hand from GitHub:** Actions → Deploy → Run workflow, and pick `auto`, `all`, `backend`, `radar`,
   `frontend`, `gate`, `status`, `quant-backfill` (no rebuild: fills the quant price store in the running backend,
   scores the model and writes the forecasts) or `quant-audit` (changes nothing: prints the audit of the stored
-  daily bars and the scorecard with its per-ticker breakdown, `--no-record`; output lands in the public run log).
+  daily bars and the scorecard with its per-ticker breakdown, `--no-record`; output lands in the public run log)
+  or `radar-compare` (changes nothing: `python -m radar.source_compare` in the running radar container, the
+  MarketData-vs-Yahoo option quote report of the source study; tickers and aggregate numbers only, public log).
 - **By hand on the server:** `scripts/deploy.sh [request]`.
 
 What `auto` rebuilds: `backend/` changes → `backend` and `radar` (one image); `frontend/` changes →

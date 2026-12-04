@@ -1,6 +1,6 @@
 import type { RadarCatalyst, RadarDirection, RadarIvRiskLevel, RadarOptionMetrics } from '../../types';
 import { fmtStrike } from '../../utils/format';
-import { fmtEt, toMs } from './clock';
+import { etParts, fmtEt, fmtEtDay, fmtEtSec, toMs } from './clock';
 import { LIQ_CLASS, fmtCompact, fmtShortDate, fmtUsdCompact, liqHint, liqText } from './optionFilters';
 import { kindFor, sideOf } from './optionSide';
 import { IvScoreBadge, IvScorePanel } from '../ui/IvScore';
@@ -109,6 +109,41 @@ export function QuoteDelay({
   );
 }
 
+/**
+ * When the row's option quotes were current, as a clock time (it stays true while the page sits open between
+ * polls, where "40 s ago" would drift). MarketData: the newest quote update in the chain (`as_of` minus
+ * `quote_age_s`), to the second. Yahoo: only the time the radar read it; its quotes are about 15 minutes older
+ * and it gives no per-quote time, so no more precision is claimed.
+ */
+export function QuoteAge({
+  o,
+}: {
+  o: Pick<RadarOptionMetrics, 'as_of' | 'source' | 'quote_age_s'> | null | undefined;
+}) {
+  const read = toMs(o?.as_of);
+  if (!o || read === null) return null;
+  const sameDay = etParts(read).date === etParts(Date.now()).date;
+  if (o.source === 'marketdata' && o.quote_age_s !== null && o.quote_age_s !== undefined) {
+    const at = read - o.quote_age_s * 1000;
+    return (
+      <span
+        className="tabular-nums text-text-secondary/80 whitespace-nowrap cursor-help"
+        title={`MarketData quotes as of ${sameDay ? fmtEtSec(at) : fmtEtDay(at)} (the newest quote update in the chain), read ${fmtEtSec(read)}. Refreshed after each scan and about every 2 minutes between scans.`}
+      >
+        as of {sameDay ? fmtEtSec(at) : fmtEtDay(at)}
+      </span>
+    );
+  }
+  return (
+    <span
+      className="tabular-nums text-text-secondary/80 whitespace-nowrap cursor-help"
+      title={`Read from ${o.source === 'marketdata' ? 'MarketData' : 'Yahoo'} at ${sameDay ? fmtEt(read) : fmtEtDay(read)}.${o.source === 'marketdata' ? '' : ' Yahoo quotes run about 15 minutes behind that and Yahoo gives no per-quote time, so the quotes are from about 15 minutes earlier.'}`}
+    >
+      read {sameDay ? fmtEt(read) : fmtEtDay(read)}
+    </span>
+  );
+}
+
 /** Where the option quotes of `o` come from, for the details header. */
 function sourceLine(o: RadarOptionMetrics): string {
   if (o.source === 'marketdata') return o.delayed ? 'Option quotes from MarketData (not current)' : 'Option quotes from MarketData (real-time)';
@@ -174,6 +209,7 @@ export function OptionChip({ o, direction }: { o: RadarOptionMetrics | undefined
       )}
       <IvBadge o={o} direction={direction} />
       <QuoteDelay o={o} />
+      <QuoteAge o={o} />
       {o.has_options && o.expiry && (
         <span className="tabular-nums" title="First expiry at least 7 days out">
           {fmtShortDate(o.expiry)} ({o.dte}d)

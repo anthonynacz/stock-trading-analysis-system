@@ -42,7 +42,7 @@ def test_refresh_appends_a_slim_reading_per_name_with_its_direction(radar_store)
     assert [(h["ticker"], h["direction"]) for h in hist] == [("AAA", "down"), ("BBB", "up")] * 2
     assert hist[0]["as_of"] < hist[2]["as_of"]
     m = hist[0]["metrics"]
-    assert set(m) == set(options.HISTORY_KEYS) | {"iv_risk", "iv_label"}
+    assert set(m) == set(options.HISTORY_KEYS) | {"iv_risk", "iv_label", "iv_score_value", "reported_earnings"}
     # The fixture chain quotes calls only: the put side is None, the call side is kept.
     assert m["sides"]["call"]["atm"]["strike"] == 100.0 and m["sides"]["put"] is None
     assert m["iv_risk"] in ("normal", "elevated", "high", "crushing")
