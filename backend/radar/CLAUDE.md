@@ -90,6 +90,41 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
 - **Unmeasured until live:** how often MarketData's cache changes within 2 minutes (the kept reasons in
   Scanner health show it) and how fresh FMP's batch quote is in session.
 
+## Source study: MarketData vs Yahoo (display / study only, 2026-12-04)
+
+- **Question:** does MarketData give fresher option quotes than Yahoo? Answered by `python -m radar.source_compare`
+  (read-only; deploy request `radar-compare` prints it to the public Actions log: tickers and aggregates only).
+- **Collection** (`radar/shadow.py`, `config.SOURCE_STUDY`): in the full option refresh only, with MarketData on and in
+  the regular session, after the real rows, history and feed are stored: up to `per_refresh` (12) tickers that
+  MarketData served in that refresh (radar names first, then movers) are read again from Yahoo (`ticker_metrics(...,
+  swing=False)`: ~3 requests a ticker, ~36 a refresh, ~2.8k a day; far less than Yahoo served before MarketData).
+  Pair -> `radar_option_shadow` (both readings as `history_doc`, Yahoo's with `read_at` and `yahoo_times`). No
+  MarketData request; never the live row, `iv_first`, `radar_option_history`, the feed counters or fallbacks.
+- **Time cap:** no shadow read starts after `start_by_s` (40) from the refresh's start; reads still running at
+  `deadline_s` (58) are abandoned (daemon threads), inside `OPTIONS.timeout_s` (75). Failed / quote-less Yahoo
+  reads are counted (`option_feed.source_study.day`), never stored.
+- **Stops by itself:** `trading_days` (10) sessions from the first day it stored a pair (`source_study.started`,
+  carried in `option_feed`), or `end_date` when set; `enabled: False` switches it off.
+- **Storage:** its own table, not `radar_option_history` rows: one row per (ticker, refresh) would collide with that
+  table's (ticker, as_of) key, and `option_lag` keeps pairing real Yahoo-served rows untouched. ~12 x 78 = ~940 rows
+  a day; pruned on write after `keep_days` (45), then housekeeping's 3-month row retention.
+- **Report:** pairs, tickers, sessions and ticker-sessions (pairs inside one ticker-session are not independent);
+  splits radar / movers, first 30 min / midday / last hour, fast names (> 1% in the 15 minutes before, from the
+  stored MarketData prices); quote ages (MarketData `updated`; Yahoo nominal 15 min, its stock quote time and ATM
+  last trade shown as what Yahoo says); disagreement on ATM strike, liquidity, IV label, spread bucket, the
+  option verdict (`option_lag.option_class`, the 26% figure's definition) and the option-side verdict (plus IV /
+  earnings / DTE <= 3; the frontend's momentum and timing parts do not depend on the source); |mid|, |IV|,
+  |spread|, |stock| differences.
+- **Lag test:** Yahoo's ATM mid / IV at t against MarketData's same contract at t, t-5 ... t-20 min (history +
+  pairs, within 2.5 min): share of pairs whose closest reading is at each lag (ties shared, pairs equal at every
+  lag left out) and the median distance per lag. Best match at ~15 min = Yahoo runs 15 min behind and MarketData
+  removes it; at 0 = no measurable delay. "Not enough data yet" below 200 pairs / 20 ticker-sessions.
+- **Quote age** (`radar/quote_ages.py`): `option_feed.quote_ages`, a fixed-bucket histogram per ET day of the
+  MarketData rows' `quote_age_s`, full and fast refreshes apart, plus the full refreshes' rows by source. Blocks
+  `MarketDataFeed` does not compute survive its rewrites through `marketdata.CARRIED`.
+- **Not done:** the backend's on-demand adapter knows each answer's age but keeps no aggregate; adding one would
+  change `utils/marketdata_options.py`, so Scanner health shows ages for the radar only.
+
 ## Data and experiments
 
 - **FMP** (primary: quotes, daily bars, movers, 1-minute history) allows about 300 requests a minute and

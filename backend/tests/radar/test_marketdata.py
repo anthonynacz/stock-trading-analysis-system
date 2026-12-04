@@ -315,6 +315,9 @@ def test_with_a_token_marketdata_serves_first_and_yahoo_the_rest(radar_store, mo
     # put_option_metrics prunes rows older than 7 days by the wall clock: pin it to the test's NOW.
     from radar import store as store_mod
     monkeypatch.setattr(store_mod, "_now", lambda: datetime.fromtimestamp(NOW, timezone.utc))
+    # The source study's Yahoo shadow reads would add AAA / MMM to the Yahoo calls: tests/radar/test_source_study.py.
+    from radar.config import SOURCE_STUDY
+    monkeypatch.setitem(SOURCE_STUDY, "enabled", False)
     md = MD({"BBB": [500]})
     yahoo = Yahoo(NOW)
     res = options.refresh(radar_store, fetch=yahoo, clock=lambda: NOW, md_fetch=md)

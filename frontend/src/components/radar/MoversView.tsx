@@ -8,7 +8,7 @@ import { DirArrow } from './DirArrow';
 import { fmtMove, fmtRadarPrice, signClass, tickerHref } from './model';
 import { LIQ_CLASS, failReason, fmtCompact, fmtShortDate, fmtUsdCompact, liqHint, liqText, type OptionFilters } from './optionFilters';
 import OptionFilterBar from './OptionFilterBar';
-import { CatalystLine, OptionChip, OptionDetails, QuoteDelay } from './OptionInfo';
+import { CatalystLine, OptionChip, OptionDetails, QuoteAge, QuoteDelay } from './OptionInfo';
 import { sideOf } from './optionSide';
 import { RadarEmpty, RadarSection } from './RadarLists';
 import VerdictBadge from './VerdictBadge';
@@ -193,6 +193,7 @@ function OptionCell({ m, o }: { m: RadarMover; o: RadarOptionMetrics | undefined
       <span className="inline-flex items-center gap-x-2 text-[11px] text-text-secondary/70">
         Put data after the next scan
         <QuoteDelay o={o} />
+        <QuoteAge o={o} />
       </span>
     );
   return (
@@ -205,6 +206,7 @@ function OptionCell({ m, o }: { m: RadarMover; o: RadarOptionMetrics | undefined
         {s.spreadPct !== null ? ` · ${s.spreadPct.toFixed(0)}% spread` : ''}
       </span>
       <QuoteDelay o={o} />
+      <QuoteAge o={o} />
     </span>
   );
 }

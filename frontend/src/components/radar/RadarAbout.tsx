@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { OnDemandFeed, RadarOptionFeed, RadarSnapshot } from '../../types';
+import type { OnDemandFeed, RadarOptionFeed, RadarQuoteAgeSummary, RadarSnapshot, RadarSourceStudy } from '../../types';
 import { fmtInt, fmtNum } from '../../utils/format';
-import { fmtEt, fmtEtDay, toMs } from './clock';
+import { etParts, fmtDayLabel, fmtEt, fmtEtDay, toMs } from './clock';
 import { publishedLate } from './model';
 import { fallbackText } from './OptionInfo';
 
@@ -116,8 +116,64 @@ function optionFeedRows(f: RadarOptionFeed | null | undefined): [string, string]
   ];
   return [
     ['Option quotes', quotes.filter(Boolean).join(' · ')],
+    ...quoteAgeRows(f),
     ...fastRows(f, stop !== null),
     ['MarketData credits', credits.filter(Boolean).join(' · ')],
+    ...studyRows(f.source_study),
+  ];
+}
+
+/** A bucket bound in seconds: "30 s", "2 min". */
+function fmtAgeBound(s: number): string {
+  return s < 60 ? `${s} s` : `${fmtNum(s / 60, s % 60 ? 1 : 0)} min`;
+}
+
+/** "median ≤ 30 s, 90% ≤ 1 min, max 2 min (85 rows)" from the bucket summary (bounds, not exact values). */
+function ageSummary(s: RadarQuoteAgeSummary, last: number): string | null {
+  if (!s.n) return null;
+  const q = (v: number | null) => (v === null ? `> ${fmtAgeBound(last)}` : `≤ ${fmtAgeBound(v)}`);
+  const max = s.max_s !== null ? `, max ${s.max_s < 60 ? `${s.max_s} s` : `${fmtNum(s.max_s / 60, 1)} min`}` : '';
+  return `median ${q(s.median_le_s)}, 90% ${q(s.p90_le_s)}${max} (${plural(s.n, 'row')})`;
+}
+
+/** Today's age of the MarketData quotes: full refresh after each scan and fast refreshes apart, plus the share of
+ * rows each source served (backend radar/quote_ages.py). */
+function quoteAgeRows(f: RadarOptionFeed): [string, string][] {
+  const qa = f.quote_ages;
+  if (!qa) return [];
+  const today = etParts(Date.now()).date;
+  const when = qa.day === today ? 'today' : `on ${fmtDayLabel(qa.day)}`;
+  const last = qa.edges[qa.edges.length - 1] ?? 1800;
+  const md = qa.rows.marketdata ?? 0;
+  const yh = qa.rows.yahoo ?? 0;
+  const total = md + yh;
+  const parts = [
+    ageSummary(qa.full.summary, last) ? `after each scan ${ageSummary(qa.full.summary, last)}` : null,
+    ageSummary(qa.fast.summary, last) ? `between scans ${ageSummary(qa.fast.summary, last)}` : null,
+    total ? `rows by source: MarketData ${Math.round((100 * md) / total)}%, Yahoo ${Math.round((100 * yh) / total)}% (Yahoo about 15 min behind)` : null,
+  ].filter(Boolean);
+  if (!parts.length) return [];
+  return [[`MarketData quote age ${when}`, parts.join(' · ')]];
+}
+
+/** The MarketData-vs-Yahoo study: that it is collecting, how much, until when (findings: the radar-compare report). */
+function studyRows(st: RadarSourceStudy | null | undefined): [string, string][] {
+  if (!st || st.state === 'off') return [];
+  const ends = st.ends ? fmtDayLabel(st.ends) : null;
+  const collected = `${plural(st.pairs, 'MarketData / Yahoo pair')} over ${plural(st.sessions, 'session')}`;
+  if (st.state === 'ended') return [['Source study', `ended${ends ? ` ${ends}` : ''}: ${collected} · findings in the radar-compare report`]];
+  const today = st.day && st.day.date === etParts(Date.now()).date ? st.day : null;
+  return [
+    [
+      'Source study',
+      [
+        `collecting: ${collected}${ends ? `, ends ${ends}` : ''}`,
+        today ? `today ${fmtInt(today.recorded)} recorded, ${fmtInt(today.failed + today.no_quotes)} Yahoo reads without a quote` : null,
+        'findings in the radar-compare report',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ],
   ];
 }
 

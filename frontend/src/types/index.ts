@@ -1322,6 +1322,44 @@ export interface RadarOptionFeed {
   } | null;
   /** The fast refreshes between scans (radar names only, MarketData cache only); absent on older documents. */
   fast?: RadarFastRefresh | null;
+  /** Today's (ET) quote-age histogram of the MarketData rows (backend radar/quote_ages.py). */
+  quote_ages?: RadarQuoteAges | null;
+  /** The MarketData-vs-Yahoo source study (backend radar/shadow.py; findings from `python -m radar.source_compare`). */
+  source_study?: RadarSourceStudy | null;
+}
+
+/** Bucket summary of quote ages: percentiles are bucket upper bounds in seconds (null: past the last bucket). */
+export interface RadarQuoteAgeSummary {
+  n: number;
+  unknown: number;
+  median_le_s: number | null;
+  p90_le_s: number | null;
+  over_last_edge: boolean;
+  max_s: number | null;
+}
+
+export interface RadarQuoteAges {
+  /** ET date the counts belong to (starts over each day). */
+  day: string;
+  edges: number[];
+  full: { n: number; summary: RadarQuoteAgeSummary };
+  fast: { n: number; summary: RadarQuoteAgeSummary };
+  /** Rows the full refreshes stored today, by source (marketdata / yahoo). */
+  rows: Record<string, number>;
+}
+
+export interface RadarSourceStudy {
+  enabled: boolean;
+  state: 'running' | 'ended' | 'off';
+  started: string | null;
+  /** Last day of the study (ET date). */
+  ends: string | null;
+  pairs: number;
+  sessions: number;
+  last_session: string | null;
+  per_refresh: number;
+  day?: { date: string; refreshes: number; tried: number; recorded: number; failed: number; no_quotes: number;
+    not_started: number; cut_short: number; yahoo_requests: number };
 }
 
 /** One ticker of the fast price overlay: the latest FMP quote and the moves computed from it. */

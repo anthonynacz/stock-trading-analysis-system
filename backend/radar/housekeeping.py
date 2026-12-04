@@ -82,8 +82,10 @@ MANIFEST_TABLE = "radar_backup_manifest"
 METRICS_TABLE = "radar_table_metrics"
 RUNS_TABLE = "radar_housekeeping_runs"
 SCAN_LOG_TABLE = "radar_scan_log"
-# Ops tables get row-level retention only (they are small; their history is the housekeeping record itself).
-RETENTION_ONLY: dict[str, str] = {METRICS_TABLE: "measured_at", RUNS_TABLE: "started_at"}
+SHADOW_TABLE = "radar_option_shadow"
+# Row-level retention only, no archive: the ops tables (small; their history is the housekeeping record itself)
+# and the source study's pairs (pruned on write while it runs; this catches them once it has stopped).
+RETENTION_ONLY: dict[str, str] = {METRICS_TABLE: "measured_at", RUNS_TABLE: "started_at", SHADOW_TABLE: "as_of"}
 
 
 class HousekeepingError(RuntimeError):
@@ -351,7 +353,7 @@ class _Db:
     def __init__(self, engine: Engine, policies: Mapping[str, TablePolicy]) -> None:
         self.engine = engine
         self.dialect = engine.dialect.name
-        names = sorted(set(policies) | {SCAN_LOG_TABLE, MANIFEST_TABLE, METRICS_TABLE, RUNS_TABLE})
+        names = sorted(set(policies) | {SCAN_LOG_TABLE, MANIFEST_TABLE} | set(RETENTION_ONLY))
         md = MetaData()
         try:
             md.reflect(bind=engine, only=names)

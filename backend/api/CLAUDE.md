@@ -75,7 +75,7 @@ POST /api/charts/query                 # Run chart query â€” { dataset, spec } â
 ## Radar
 - `GET /api/radar`: the snapshot state plus `stale`, or `{status:'no_data', stale, message}` before the first scan.
 - `GET /api/radar` also carries `ondemand_feed`: the backend's own MarketData usage (credits by menu, left of the 30k, stops, last fallback); null without a token.
-- `GET /api/radar` also carries `options` (metrics by ticker for members + heating, each with `iv_score` and `source` / `delayed` / `fallback`), `scan_request` and `option_feed` (MarketData credits, sources and fallbacks of the last full option refresh, `fast` = the fast refreshes; null without a token).
+- `GET /api/radar` also carries `options` (metrics by ticker for members + heating, each with `iv_score` and `source` / `delayed` / `fallback`), `scan_request` and `option_feed` (MarketData credits, sources and fallbacks of the last full option refresh, `fast` = the fast refreshes, `quote_ages` = today's quote-age histogram with bucket summaries, `source_study` = the MarketData-vs-Yahoo study's state and counts; null without a token).
 - `GET /api/radar` also carries `fast_quotes` (`radar/live.py` overlay: `{at, age_s, source, max_age_s, rows: {T: {price, at, chg_day_pct, since_entry_pct, chg_2m_pct, chg_4m_pct}}}`, null when none or aged out); the snapshot fields stay the scan's.
 - `POST /api/radar/scan`: any user; 202 pending request, 409 `market_closed` / `already_requested`, 429 `cooldown` (30 s).
 - `GET /api/radar/settings` (saved sensitivity + dials), `PUT /api/radar/settings {levels}`: 202, saves and queues a session recompute (`scan_request.kind = "rebuild"`); 422 invalid, 409 while a scan runs.

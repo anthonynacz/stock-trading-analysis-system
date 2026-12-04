@@ -45,6 +45,9 @@ SCHEMA = 1
 MdFetch = Callable[[str, dict, float], tuple[int, dict, Any]]
 Chains = Callable[[str, int | None], dict | None]
 ENDPOINTS = ("chain", "expirations")
+# Blocks of radar_runtime.option_feed this class does not compute but must not drop when it rewrites the document
+# (each keeps its own day): the quote-age histogram (radar/quote_ages.py) and the source study (radar/shadow.py).
+CARRIED = ("quote_ages", "source_study")
 
 
 def token() -> str:
@@ -207,6 +210,8 @@ class MarketDataFeed:
         self.p, self.o, self.now, self._clock = params, options, now, clock
         self._lock = threading.Lock()
         st = state if isinstance(state, dict) and state.get("schema") == SCHEMA else {}
+        # Carried through a new credit day too: they reset by their own ET day (quote_ages) or never (source_study).
+        self.carry: dict[str, dict] = {k: st[k] for k in CARRIED if isinstance(st.get(k), dict)}
         reset = _epoch(st.get("reset_at"))
         if reset is None or now >= reset:      # a new credit day: counters and day-long stops start over
             st = {"breakers": st.get("breakers"), "blocked_until": st.get("blocked_until")}
@@ -522,6 +527,7 @@ class MarketDataFeed:
             "last": self._prev_last if self.fast else
             {"at": _iso(self.now), "tickers": len(sources), "by_source": by_source, **self.run},
             "fast": self._fast_doc(fast_result),
+            **self.carry,
         }
 
 

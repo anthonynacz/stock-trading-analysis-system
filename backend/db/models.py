@@ -1045,6 +1045,28 @@ class RadarOptionHistory(Base):
     metrics: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
+class RadarOptionShadow(Base):
+    """One MarketData-vs-Yahoo pair of a full option refresh (radar/shadow.py, config.SOURCE_STUDY): the
+    MarketData reading the refresh stored and a Yahoo "shadow" reading of the same ticker taken right after it,
+    both slimmed like radar_option_history (radar.options.history_doc). Read by radar/source_compare.py only;
+    pruned on write (SOURCE_STUDY.keep_days) and by housekeeping's retention.
+    """
+
+    __tablename__ = "radar_option_shadow"
+    __table_args__ = (
+        UniqueConstraint("ticker", "as_of", name="uq_radar_option_shadow_ticker_as_of"),
+        Index("ix_radar_option_shadow_as_of", "as_of"),
+    )
+
+    id: Mapped[int] = mapped_column(_RADAR_BIGINT_PK, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(16), nullable=False)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)   # the refresh's time
+    direction: Mapped[Optional[str]] = mapped_column(String(4))  # up, down: the side the verdict reads
+    tier: Mapped[Optional[str]] = mapped_column(String(8))       # radar (members, warming up, ...) or mover
+    md: Mapped[Optional[dict]] = mapped_column(JSON)             # the MarketData reading (as stored)
+    yahoo: Mapped[Optional[dict]] = mapped_column(JSON)          # the Yahoo shadow reading
+
+
 class RadarBaseline(Base):
     """One gzip'd BaselinePack per (session_date, kind).
 

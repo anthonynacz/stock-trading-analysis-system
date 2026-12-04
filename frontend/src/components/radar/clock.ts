@@ -212,6 +212,15 @@ export function fmtEt(t: number | null): string {
   return t === null ? '—' : `${fmtHM.format(new Date(t))} ET`;
 }
 
+const fmtHMS = new Intl.DateTimeFormat('en-US', {
+  timeZone: ET, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+
+/** `11:20:07 ET`. */
+export function fmtEtSec(t: number): string {
+  return `${fmtHMS.format(new Date(t))} ET`;
+}
+
 /** `Mon, Sep 28, 11:20 ET`. */
 export function fmtEtDay(t: number): string {
   return `${fmtDay.format(new Date(t))}, ${fmtEt(t)}`;

@@ -10,7 +10,7 @@ PostgreSQL 16. `db/models.py` is the source of truth; Alembic owns schema migrat
 
 **SaaS / auth** (multi-tenancy): `users`, `subscriptions`, `credit_balances`, `credit_ledger`, `chart_configs`. See `backend/auth/CLAUDE.md`.
 
-**Radar** (shared, no `user_id`): `radar_snapshot`, `radar_runtime` (singletons), `radar_baselines` (last 10 days of packs), `radar_member_ticks`, `radar_events`, `radar_scan_log`, `radar_backup_manifest`, `radar_housekeeping_runs`, `radar_table_metrics`, `radar_option_metrics` (one row per ticker, self-pruning, not under housekeeping). `radar_runtime.scan_request` holds the latest "Scan now" / recompute request, `radar_runtime.settings` the scan sensitivity levels, `radar_runtime.option_feed` the MarketData budget and counters (migration `b7e2f4a9c618`), `radar_runtime.fast_quotes` the fast price overlay of the radar page (migration `e4b9d2f6a170`, `radar/live.py`).
+**Radar** (shared, no `user_id`): `radar_snapshot`, `radar_runtime` (singletons), `radar_baselines` (last 10 days of packs), `radar_member_ticks`, `radar_events`, `radar_scan_log`, `radar_backup_manifest`, `radar_housekeeping_runs`, `radar_table_metrics`, `radar_option_metrics` (one row per ticker, self-pruning, not under housekeeping). `radar_runtime.scan_request` holds the latest "Scan now" / recompute request, `radar_runtime.settings` the scan sensitivity levels, `radar_runtime.option_feed` the MarketData budget and counters (migration `b7e2f4a9c618`), `radar_runtime.fast_quotes` the fast price overlay of the radar page (migration `e4b9d2f6a170`, `radar/live.py`). `radar_option_shadow` (migration `c3d8f1a6b402`, current radar head): the MarketData-vs-Yahoo pairs of the source study (`radar/shadow.py`), unique (ticker, as_of), pruned on write after `SOURCE_STUDY.keep_days` and by housekeeping's 3-month row retention (`RETENTION_ONLY`).
 - **Writers:** `radar/store.py` and `radar/housekeeping.py` only.
 - **Migration:** `d6e2a4c8b1f9`.
 
@@ -18,7 +18,7 @@ PostgreSQL 16. `db/models.py` is the source of truth; Alembic owns schema migrat
 - **Writer:** `quant/store.py` only. JSON columns are JSONB on Postgres (`JSON().with_variant`), JSON on SQLite tests.
 - **Migration:** `e4a7c1d9b235` (idempotent `CREATE TABLE IF NOT EXISTS`, like the radar ones).
 
-**MarketData (backend)**: `marketdata_budget` (PK `key`, one row `backend`): the on-demand menus' credit budget (`utils/marketdata_options.py`, the only writer; the radar never writes it). Same migration `a5c3e8d1f247` (current head) added `positions.price_source / price_basis / price_as_of` and `quote_source` JSON on `deep_options_analyses` and `research_results`. `options_snapshots`, `iv_daily` and `recommendations` never receive MarketData values.
+**MarketData (backend)**: `marketdata_budget` (PK `key`, one row `backend`): the on-demand menus' credit budget (`utils/marketdata_options.py`, the only writer; the radar never writes it). Same migration `a5c3e8d1f247` added `positions.price_source / price_basis / price_as_of` and `quote_source` JSON on `deep_options_analyses` and `research_results`. `options_snapshots`, `iv_daily` and `recommendations` never receive MarketData values.
 
 ## Alembic Workflow
 

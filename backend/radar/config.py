@@ -250,6 +250,32 @@ MARKETDATA: dict = {
     "ip_block_s": 300,             # a 403 (the token used from another IP address) blocks the account 5 minutes
 }
 
+# Quote age of the option rows (radar/quote_ages.py): a per-day histogram in radar_runtime.option_feed
+# (`quote_ages`), full refreshes and fast refreshes apart, for Scanner health. Seconds; the last bucket is
+# "older than the last edge". Fixed size whatever the day's volume; it starts over with each ET day.
+QUOTE_AGE_EDGES_S: tuple[int, ...] = (5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 450, 600, 900, 1800)
+
+# MarketData vs Yahoo at the same moment (radar/shadow.py collects, radar/source_compare.py reports). In the full
+# option refresh only, with MarketData on and in the regular session: after the real work is stored, a sample of
+# the tickers MarketData just served is read again from Yahoo ("shadow" reads) and the pair is stored in
+# radar_option_shadow. Never in fast refreshes, never a MarketData request, never the live row, iv_first, the feed
+# counters or the fallback statistics. Display / study only.
+SOURCE_STUDY: dict = {
+    "enabled": True,
+    # The study runs this many trading sessions from the first day it collects (kept in option_feed.source_study
+    # `started`), then stops by itself; `end_date` ("YYYY-MM-DD", last day included) overrides that when set.
+    "trading_days": 10,
+    "end_date": None,
+    "per_refresh": 12,             # tickers per refresh: radar names first (where a decision is made), then movers
+    "workers": 3,
+    "fetch_timeout_s": 6,          # per Yahoo request, and never past the deadline below
+    # Time cap, counted from the start of the refresh (OPTIONS.timeout_s = 75 s kills the process): no shadow read
+    # starts after start_by_s, and whatever is still running at deadline_s is abandoned (daemon threads).
+    "start_by_s": 40,
+    "deadline_s": 58,
+    "keep_days": 45,               # rows pruned on write; housekeeping's 3-month retention catches the rest
+}
+
 
 # ---------------------------------------------------------------- scan sensitivity (radar page sliders)
 # Five dials of 7 notches each (0..6). Notch 3 is the calibrated PARAMS above, exactly; lower notches are

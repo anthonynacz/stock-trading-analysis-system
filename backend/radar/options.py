@@ -404,8 +404,9 @@ def tag_source(doc: dict, source: str, feed: Any = None, symbol: str | None = No
 
 
 def ticker_metrics(get_chain: Chains, symbol: str, now: float, baseline: dict | None,
-                   params: dict = OPTIONS) -> dict | None:
-    """The metrics document of `symbol`, or None when the chains could not be read."""
+                   params: dict = OPTIONS, *, swing: bool = True) -> dict | None:
+    """The metrics document of `symbol`, or None when the chains could not be read. `swing=False` skips the
+    swing premium (one request fewer: the source study's shadow reads do not compare it)."""
     result = get_chain(symbol, None)
     if result is None:
         return None
@@ -438,7 +439,7 @@ def ticker_metrics(get_chain: Chains, symbol: str, now: float, baseline: dict | 
     doc["iv_clean"] = clean_iv(chain, term_chain, doc.get("price"), et_date(now))
     # The swing premium: one at-the-money contract 2 weeks to a month out (a request more when that expiry is
     # neither of the two above, which is the usual case for names with weekly options).
-    swing = pick_swing_expiry(exps, et_date(now), *params.get("swing_dte", (14, 31)))
+    swing = pick_swing_expiry(exps, et_date(now), *params.get("swing_dte", (14, 31))) if swing else None
     if swing is not None and doc.get("price"):
         if swing not in by_expiry:
             fourth = get_chain(symbol, swing)
@@ -608,17 +609,23 @@ def baselines_for(store: Any, session_date: str | None) -> dict[str, dict]:
     return out
 
 
-# The fields of a metrics doc that the staleness check (radar/option_lag.py) compares; the rest (catalysts,
-# float, IV-risk reasons) stays in radar_option_metrics only.
+# The fields of a metrics doc that the staleness check (radar/option_lag.py) and the source study
+# (radar/source_compare.py) compare: quote, both sides (strike, bid, ask, mid, IV, spread, OI / volume, grade), the
+# IV inputs and the verdict's earnings inputs, the source and the quote age. The rest (catalysts, float, IV-risk
+# reasons) stays in radar_option_metrics only.
 HISTORY_KEYS = ("as_of", "price", "has_options", "expiry", "dte", "iv_pct", "hv_pct", "iv_hv", "term_ratio",
                 "iv_change_pct", "earnings_before_expiry", "liquidity", "atm", "ntm_call_oi", "sides",
-                "source", "delayed")
+                "source", "delayed", "quote_age_s", "iv_30d_pct", "iv_clean", "earnings_date")
 
 
 def history_doc(doc: dict) -> dict:
     out = {k: doc.get(k) for k in HISTORY_KEYS}
     out["iv_risk"] = (doc.get("iv_risk") or {}).get("level")
     out["iv_label"] = (doc.get("iv_score") or {}).get("label")
+    out["iv_score_value"] = (doc.get("iv_score") or {}).get("score")
+    # The verdict's "earnings were just reported" caution (frontend verdict.ts reads the iv_risk reasons).
+    out["reported_earnings"] = any(str(r).startswith("Reported earnings")
+                                   for r in (doc.get("iv_risk") or {}).get("reasons") or [])
     return out
 
 
@@ -764,6 +771,7 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
     got = {s: d for s, d in zip(syms, docs) if d is not None and not empty_quotes(d)}
     stale = [s for s, d in zip(syms, docs) if d is not None and empty_quotes(d)]
     failed = [s for s, d in zip(syms, docs) if d is None]
+    histories: dict[str, list[float]] = {}
     if got:
         try:
             prev = store.load_option_metrics(list(got))
@@ -812,6 +820,8 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
     res = {"status": status, "tickers": len(syms), "ok": len(got), "failed": failed, "kept_previous": stale,
            "sources": by_source, "duration_ms": int((time.monotonic() - t0) * 1000)}
     if feed is not None:
+        _add_ages(feed, now, "full", [d.get("quote_age_s") for d in got.values() if d.get("source") == "marketdata"],
+                  by_source)
         doc = feed.doc({s: sources.get(s, "yahoo") for s in syms})
         res["marketdata"] = {"credits_used": doc["last"]["credits_used"], "left": doc["left"],
                              "fallbacks": doc["last"]["fallbacks"]}
@@ -819,7 +829,31 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
             store.put_option_feed(doc)
         except Exception:  # noqa: BLE001 - the counters are a bonus; the next header corrects them
             logger.warning("options: option feed state not written", exc_info=True)
+        # The source study (config.SOURCE_STUDY): Yahoo shadow reads of tickers MarketData just served, after the
+        # real work is stored, inside the refresh's time cap. Its own block of the feed document only.
+        try:
+            from .shadow import collect
+            study = collect(store, state=state, got=got, radar_list=radar_list, now=now, t0=t0, fetch=fetch,
+                            base=base, histories=histories, prev_study=doc.get("source_study"))
+        except Exception:  # noqa: BLE001 - the study is a bonus: never fails the refresh
+            logger.warning("options: source study failed", exc_info=True)
+            study = None
+        if study is not None:
+            doc["source_study"], res["shadow"] = study
+            try:
+                store.put_option_feed(doc)
+            except Exception:  # noqa: BLE001
+                logger.warning("options: source study state not written", exc_info=True)
     return res
+
+
+def _add_ages(feed: Any, now: float, kind: str, ages: list, rows: dict[str, int] | None = None) -> None:
+    """This refresh's quote ages into the feed's quote_ages block (radar/quote_ages.py); never fails a refresh."""
+    try:
+        from .quote_ages import add
+        feed.carry["quote_ages"] = add(feed.carry.get("quote_ages"), now, kind, ages, rows)
+    except Exception:  # noqa: BLE001
+        logger.warning("options: quote ages not counted", exc_info=True)
 
 
 def _quote_at(doc: dict | None) -> float | None:
@@ -928,6 +962,7 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
            "updated": len(got), "kept": len(kept), "kept_reasons": reasons,
            "duration_ms": int((time.monotonic() - t0) * 1000)}
     if syms:                                 # a request was made: the budget and the fast counters move
+        _add_ages(feed, now, "fast", [d.get("quote_age_s") for d in got.values()])
         doc = feed.doc({}, fast_result=res)
         res["marketdata"] = {"credits_used": feed.run["credits_used"], "left": doc["left"]}
         try:
