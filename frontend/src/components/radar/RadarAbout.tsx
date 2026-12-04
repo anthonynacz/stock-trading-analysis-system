@@ -198,6 +198,19 @@ function onDemandRows(f: OnDemandFeed | null | undefined): [string, string][] {
   ];
 }
 
+/** The fast price overlay between scans (backend radar/live.py): when it last refreshed, how many names. */
+function fastPriceRows(st: RadarSnapshot): [string, string][] {
+  const fq = st.fast_quotes;
+  const at = toMs(fq?.at);
+  if (!fq || at === null) return [];
+  return [
+    [
+      'Fast prices',
+      `FMP quotes about every 2 min between scans, display only · last ${fmtEt(at)} · ${plural(Object.keys(fq.rows).length, 'name')}`,
+    ],
+  ];
+}
+
 /** What the last scan reported about itself (all from the snapshot). */
 export function RadarScannerHealth({ st }: { st: RadarSnapshot }) {
   const h = st.health ?? ({} as Partial<RadarSnapshot['health']>);
@@ -238,6 +251,7 @@ export function RadarScannerHealth({ st }: { st: RadarSnapshot }) {
     ],
     ['Scanner run', loopStart !== null ? `started ${fmtEt(loopStart)}${h.loop_run_id ? ` · ${h.loop_run_id}` : ''}` : '—'],
     ['Signal settings', st.params_version || '—'],
+    ...fastPriceRows(st),
     ...optionFeedRows(st.option_feed),
     ...onDemandRows(st.ondemand_feed),
   ];

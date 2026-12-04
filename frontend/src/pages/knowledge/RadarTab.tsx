@@ -336,10 +336,18 @@ export default function RadarTab() {
           </li>
           <li>
             Option quotes come from MarketData (real-time) when a feed is set up, otherwise from Yahoo, about 15 minutes
-            behind. They refresh after every scan; while MarketData is on, the radar&apos;s own names are also re-read
-            from its cached quotes about every 2 minutes between scans (movers stay on the 5-minute refresh). A row
-            Yahoo had to serve is marked &quot;delayed ~15 min&quot;; Scanner health shows how many names each source
-            served, when the last full and fast refresh ran and the credits left for the day.
+            behind. They refresh after every scan; while MarketData is on, the radar&apos;s names and some movers are
+            also re-read from its cached quotes about every 2 minutes between scans. A row Yahoo had to serve is
+            marked &quot;delayed ~15 min&quot;; Scanner health shows how many names each source served, when the last
+            full and fast refresh ran and the credits left for the day.
+          </li>
+          <li>
+            Stock prices, today&apos;s moves, the move since entry and the Movers percentages also refresh about every 2
+            minutes between scans. The <span className="text-text-primary font-semibold">2 min</span> and{' '}
+            <span className="text-text-primary font-semibold">4 min</span> columns compare the latest price with one
+            about 2 (1¼ to 2¾) and 4 (3 to 5) minutes older; a dash means no price that old yet. These are display
+            only: a stock enters or leaves the radar only with the 5-minute scan, so a row can show a move the scan
+            has not acted on yet. Multi-day moves and setups update with each scan.
           </li>
           <li>
             Everything resets each morning; nothing carries overnight. An overnight gap reaches the radar through the
