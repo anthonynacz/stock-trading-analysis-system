@@ -25,7 +25,7 @@ Unified in `utils/data_sources.py` with rate limiting and fallback chains:
 - **Requests:** one cached `expiration=all` chain (1 credit, reused 60 s for every mode); on a miss a live read of the mode's expiries (expiry list 1 credit + |delta| 0.05-0.95, <= 60 strikes per expiry; iv30: 4 strikes), e.g. AAPL spread ~285-355 credits, iv30 ~25. Quotes: `/options/quotes/{OCC}/`, 1 credit; OCC = root (no padding) + YYMMDD + C/P + strike x 1000 in 8 digits; adjusted contracts get no symbol -> Yahoo.
 - **Translation:** `radar.marketdata.translate`, cut to Yahoo's 7 contract fields. Greeks stay `utils/greeks.py` on the provider IV.
 - **Budget:** 30k a day (radar 60k), stop at min(allowance - used, Remaining header - 2k) <= 0, live needs 1k left; 401/402/credits-429 off until 09:30 ET, 403 5 minutes; <= 4 requests in flight. State in `marketdata_budget` (key `backend`), shown in the radar's Scanner health (`ondemand_feed`).
-- **Fallback:** any failure, stale chain (> 10 min old in session), budget stop or missing token -> Yahoo for that call, tagged `quote_source.fallback_reason`. No token: no request, no log line, no DB access.
+- **Fallback:** any failure, stale chain (> 10 min old in session, age = receipt time minus `updated`; a cached answer's `updated` may be its serve time, see `backend/radar/CLAUDE.md` § MarketData's `updated` stamp), budget stop or missing token -> Yahoo for that call, tagged `quote_source.fallback_reason`. No token: no request, no log line, no DB access.
 - **Unverified until a real token runs:** cached `expiration=all` hit rate and size, header values from the backend. Live band sizes were measured on the tokenless AAPL sample.
 
 ## yfinance Data Quality

@@ -2,7 +2,7 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|radar-compare]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|radar-compare|radar-probe]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
@@ -17,6 +17,9 @@
 #             model's scorecard with its per-ticker breakdown (evaluation with --no-record; nothing written)
 #   radar-compare   changes nothing: in the running radar container, print the MarketData-vs-Yahoo option quote
 #             report (python -m radar.source_compare: tickers and aggregate numbers only; backend/radar/CLAUDE.md)
+#   radar-probe   writes nothing: in the running radar container, a few MarketData requests (under 200 credits)
+#             that show what the `updated` stamp of a cached answer means (python -m radar.marketdata_probe:
+#             tickers, times and numbers only, never the token)
 #
 # The request is checked against that list and nothing else from the caller is ever executed.
 set -euo pipefail
@@ -24,9 +27,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | radar-compare) ;;
+    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | radar-compare | radar-probe) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit or radar-compare)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, radar-compare or radar-probe)" >&2
       exit 2
       ;;
   esac
@@ -45,6 +48,13 @@ main() {
     # Read-only like quant-audit: the source study's report from the running radar container.
     echo "radar: $(git log --oneline -1)"
     docker compose exec -T radar python -m radar.source_compare || echo "radar: the source comparison failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = radar-probe ]; then
+    # Read-only like radar-compare (nothing written); spends a few MarketData credits (under 200).
+    echo "radar: $(git log --oneline -1)"
+    docker compose exec -T radar python -m radar.marketdata_probe || echo "radar: the MarketData probe failed" >&2
     exit 0
   fi
 

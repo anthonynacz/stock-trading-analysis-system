@@ -79,7 +79,9 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
 - **Option quotes** (`radar.options --fast`, `refresh_fast`): radar names plus `movers_per_refresh` (40) movers,
   oldest first, only tickers whose row is from MarketData and from today; MarketData cached only with
   `maxage=fast_maxage_min` (2 min: an older copy is what the row already has). Never Yahoo, never live, never
-  FMP context (carried from the row); a miss, failure, empty or not-newer quote keeps the row ("kept"). Same
+  FMP context (carried from the row); a miss, failure or empty quote keeps the row ("kept"), and so does an older
+  snapshot (`updated` before the row's: `not_newer`) or a reading whose price and at-the-money bid / ask / mid / IV
+  equal the row's (`unchanged`, decided by content: `options.quote_key`, since the stamp may follow the request). Same
   document as the full refresh (`iv_first` kept, IV score, verdict inputs); not in `radar_option_history`.
   Off without a token, in live mode, or while the stored feed is off / blocked / under its floor.
 - **Budget:** floors as credits shrink: fast movers 35k, fast radar names 30k, live 25k, movers 10k, all 2k.
@@ -119,11 +121,36 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   pairs, within 2.5 min): share of pairs whose closest reading is at each lag (ties shared, pairs equal at every
   lag left out) and the median distance per lag. Best match at ~15 min = Yahoo runs 15 min behind and MarketData
   removes it; at 0 = no measurable delay. "Not enough data yet" below 200 pairs / 20 ticker-sessions.
-- **Quote age** (`radar/quote_ages.py`): `option_feed.quote_ages`, a fixed-bucket histogram per ET day of the
-  MarketData rows' `quote_age_s`, full and fast refreshes apart, plus the full refreshes' rows by source. Blocks
-  `MarketDataFeed` does not compute survive its rewrites through `marketdata.CARRIED`.
+- **Quote age** (`radar/quote_ages.py`): `option_feed.quote_ages` (`basis: "receipt"`), a fixed-bucket histogram per
+  ET day of `quote_age_s`, full refreshes' rows and every fast-refresh reading apart, plus stamps ahead of the clock,
+  one / many `updated` values per chain, `within_2s` (every age <= 2 s: the stamp follows the read) and the full
+  refreshes' rows by source. A document without that basis is started over. Blocks `MarketDataFeed` does not compute
+  survive its rewrites through `marketdata.CARRIED`.
+- **Report on ages and IV:** MarketData's age only from `md.quote_stamp` (pairs before 2026-12-05 are counted as "not
+  measured", never as 0 s); signed MarketData - Yahoo IV (pts) and mid (%) per section: median, p10, p90, share higher.
 - **Not done:** the backend's on-demand adapter knows each answer's age but keeps no aggregate; adding one would
   change `utils/marketdata_options.py`, so Scanner health shows ages for the radar only.
+
+## MarketData's `updated` stamp and the quote age (2026-12-05)
+
+- **Measured:** `quote_age_s` = the time the answer arrived (`MarketDataFeed._request`, our clock) minus the newest
+  `updated` of the chain; raw values in the row's `quote_stamp` (`received_at`, `server_date` = HTTP Date,
+  `updated_min` / `updated_max` / `updated_distinct`, `ahead_s`) and `quote_mode` (cached / live), also in
+  `history_doc` and so in the source study's pairs. `updated` later than the receipt by > `stamp_ahead_tol_s` (2) is
+  counted (`option_feed.day.stamp_ahead`, `last` / `fast.last`) and the age floored at 0.
+- **Documented** (marketdata.app chain docs, 2026-11-30): `updated` = "the date and time of this quote snapshot";
+  cached mode "may be a few seconds to several minutes old ... freshness is not guaranteed".
+- **Unknown until the probe runs in session:** whether a cached answer's `updated` is the snapshot's time or the
+  time it was served. If it is a serve time: the "delayed" marker (`delayed_after_s` 300) and the 600 s guard
+  (`max_age_s`) can never trigger on cached reads and Scanner health shows "every reading within 2 s"; the fast
+  refresh still works (content decides `unchanged`; `not_newer` then never triggers). The page claims a quote time
+  only for live reads ("as of"); cached reads say "MarketData, read HH:MM:SS".
+- **Probe:** `python -m radar.marketdata_probe [--tickers A,B] [--gap 10] [--json]` (deploy request `radar-probe`):
+  per ticker two identical cached reads `--gap` s apart (a 204 is retried once without `maxage`) and one live read
+  of ~4 at-the-money contracts; prints status, Date, receipt, `updated` min / max / distinct, the shift between the
+  two reads and the verdict (`follows_request` / `fixed` / `refreshed`). Under 200 credits; refuses while the feed is
+  off; a 401 / 402 / 403 / 429 stops it; writes nothing (the radar's next Remaining header counts its credits).
+  On a closed market it shows only whether the cache holds a copy and whether `updated` moves with the request.
 
 ## Data and experiments
 
@@ -151,8 +178,8 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   - **Tagging:** every row has `source` / `delayed`; a source switch resets `iv_first`; `option_lag` pairs
     Yahoo rows only; the IV score notes when today's IV is MarketData against the Yahoo-captured `iv_daily`
     history (the radar never writes `iv_daily`). Greeks stay the radar's own Black-Scholes.
-  - **Unmeasured until a token exists:** cache hit rate, real `updated` freshness, header values. Measure one
-    trading day from Scanner health / the worker log line, then tune `cached_maxage_min` and the floors.
+  - **Unmeasured:** what `updated` means on a cached answer (§ MarketData's `updated` stamp), hence the real
+    freshness; tune `cached_maxage_min` and the floors only after the probe.
 - **Replay inputs:** a 5-minute CSV (`symbol,ts,open,high,low,close,volume`, `ts` = bar start in UTC epoch
   seconds, regular session only) and a daily CSV; `tools/replay_cli.py` shows the calls. Convert timestamps
   with an explicit seconds division: pandas' default resolution is not always nanoseconds.
@@ -160,6 +187,11 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   writes nothing (replace `Tick._finish`), before any deploy.
 
 ## Traps
+
+- **The quote age was all zeros (2026-12-04, 624 readings):** it was the refresh's start time (`now`, fixed before
+  any request) minus `updated`, clamped at 0, so any `updated` after the refresh began read as 0 s. It is now
+  measured against the receipt time, and a stamp ahead of it is counted, not hidden. Pairs and rows of that day
+  carry no `quote_stamp`: treat their `quote_age_s` as unmeasured.
 
 - **Mounting a file into `/app` creates it on the host.** `docker compose run -v x.py:/app/radar/new.py`
   leaves an empty `backend/radar/new.py` in the server checkout (the service bind-mounts `./backend`), which

@@ -17,6 +17,10 @@ Definitions (shared with radar/option_lag.py, so the numbers compare with its 26
   out). The frontend verdict adds momentum and timing (radar state, exit watch, last hour, extended): those do
   not depend on the quote source, so they are left out.
 - IV cost label = option_lag.iv_class (the IV cost score's label).
+- MarketData quote age = the time its answer arrived minus the chain's newest `updated` (md.quote_stamp, stored
+  from 2026-12-05). Pairs stored before carry an age against the refresh's start, clamped at 0 (always 0): they
+  count as "not measured", never as 0 s.
+- signed differences = MarketData minus Yahoo, same contract only (IV in points, mid in % of MarketData's mid).
 Pairs within one ticker and session are not independent: every section shows ticker-sessions next to pairs, and
 no significance is claimed.
 """
@@ -42,6 +46,7 @@ MIN_PAIRS = 200                      # below these, the report says "not enough 
 MIN_TICKER_SESSIONS = 20
 MIN_SECTION_PAIRS = 30               # a split (radar / movers, time of day, fast) with fewer pairs: counts only
 MIN_LAG_PAIRS = 50
+COLLAPSE_S = 2                       # every measured age at or under this: the stamp follows the request time
 RANK = {"ok": 0, "caution": 1, "avoid": 2}
 
 
@@ -231,11 +236,56 @@ def sizes(rs: list[dict]) -> dict:
             for k, v in (("mid_pct", mid), ("iv_pts", iv), ("spread_pts", sp), ("stock_pct", px))}
 
 
+def signed(rs: list[dict]) -> dict:
+    """MarketData minus Yahoo on the same contract: IV in points and mid in % of MarketData's mid; median, p10,
+    p90 and the share of pairs where MarketData's is higher (positive) or equal."""
+    iv, mid = [], []
+    for r in rs:
+        sm, sy = r["sm"], r["sy"]
+        if not r["same_contract"]:
+            continue
+        if sm["iv"] and sy["iv"]:
+            iv.append(sm["iv"] - sy["iv"])
+        if sm["mid"] and sy["mid"]:
+            mid.append((sm["mid"] - sy["mid"]) / sm["mid"] * 100.0)
+
+    def dist(v: list[float]) -> dict:
+        return {"n": len(v), "median": _q(v, 0.5), "p10": _q(v, 0.1), "p90": _q(v, 0.9),
+                "positive_pct": _pct(sum(1 for x in v if x > 0), len(v)),
+                "zero_pct": _pct(sum(1 for x in v if x == 0), len(v))}
+    return {"iv_pts": dist(iv), "mid_pct": dist(mid)}
+
+
+def md_age(md: dict) -> tuple[float | None, dict | None]:
+    """(age in s, the stamp) of a MarketData reading measured against its receipt time, (None, None) when the
+    reading has no stamp (stored before 2026-12-05: its quote_age_s was not a measurement)."""
+    st = md.get("quote_stamp")
+    if not isinstance(st, dict) or st.get("received_at") is None or st.get("updated_max") is None:
+        return None, None
+    return max(0.0, float(st["received_at"]) - float(st["updated_max"])), st
+
+
 def ages(rs: list[dict]) -> dict:
-    """Quote age at the pair's time. MarketData: its `updated` stamp (quote_age_s). Yahoo: nominal (no quote time
-    for bid / ask); its stock quote's regularMarketTime and the at-the-money contract's last trade are shown as
-    what Yahoo does say."""
-    md = [float(r["md"]["quote_age_s"]) for r in rs if r["md"].get("quote_age_s") is not None]
+    """Quote age at the pair's time. MarketData: receipt time minus the chain's newest `updated` (quote_stamp),
+    with the stamps ahead of the receipt counted, the chains carrying one `updated` value or several, and the
+    server's Date header minus `updated`; pairs without a stamp counted apart. Yahoo: nominal (no quote time for
+    bid / ask); its stock quote's regularMarketTime and the at-the-money contract's last trade are shown as what
+    Yahoo does say."""
+    md, date_gap, ahead_s = [], [], []
+    one = many = 0
+    for r in rs:
+        age, st = md_age(r["md"])
+        if st is None:
+            continue
+        md.append(age)
+        if st.get("ahead_s") is not None:
+            ahead_s.append(float(st["ahead_s"]))
+        if st.get("updated_distinct") == 1:
+            one += 1
+        elif (st.get("updated_distinct") or 0) > 1:
+            many += 1
+        if st.get("server_date") is not None:
+            date_gap.append(float(st["server_date"]) - float(st["updated_max"]))
     stock, trade, after = [], [], []
     for r in rs:
         y = r["y"]
@@ -248,7 +298,12 @@ def ages(rs: list[dict]) -> dict:
             trade.append(max(0.0, read - lt))
         if y.get("read_after_s") is not None:
             after.append(float(y["read_after_s"]))
-    return {"marketdata_s": {"n": len(md), "median": _q(md, 0.5), "p90": _q(md, 0.9), "max": max(md) if md else None},
+    return {"marketdata_s": {"n": len(md), "median": _q(md, 0.5), "p90": _q(md, 0.9), "max": max(md) if md else None,
+                             "not_measured": len(rs) - len(md), "ahead": len(ahead_s),
+                             "ahead_max_s": max(ahead_s) if ahead_s else None, "one_stamp": one, "many_stamps": many,
+                             "within_2s": bool(md) and max(md) <= COLLAPSE_S},
+            "marketdata_date_minus_updated_s": {"n": len(date_gap), "median": _q(date_gap, 0.5),
+                                                "p10": _q(date_gap, 0.1), "p90": _q(date_gap, 0.9)},
             "yahoo_nominal_s": YAHOO_NOMINAL_DELAY_S,
             "yahoo_stock_quote_s": {"n": len(stock), "median": _q(stock, 0.5), "p90": _q(stock, 0.9)},
             "yahoo_last_trade_s": {"n": len(trade), "median": _q(trade, 0.5), "p90": _q(trade, 0.9)},
@@ -289,7 +344,7 @@ def lag_test(rs: list[dict]) -> dict:
 
 
 def section(rs: list[dict]) -> dict:
-    return {**counts(rs), "disagree": disagreement(rs), "sizes": sizes(rs)}
+    return {**counts(rs), "disagree": disagreement(rs), "sizes": sizes(rs), "signed": signed(rs)}
 
 
 def report(shadows: list[dict], history: list[dict]) -> dict:
@@ -325,9 +380,19 @@ def conclusions(rep: dict) -> list[str]:
         out.append(f"Not enough data yet: {c['pairs']} pairs over {c['ticker_sessions']} ticker-sessions "
                    f"(needs {MIN_PAIRS} and {MIN_TICKER_SESSIONS}). The lines below are provisional.")
     a = rep["ages"]["marketdata_s"]
-    if a["n"]:
-        out.append(f"Freshness: MarketData quotes were {_f(a['median'])} s old at the median (p90 {_f(a['p90'])} s); "
-                   f"Yahoo's are nominally ~{YAHOO_NOMINAL_DELAY_S // 60} min behind (Yahoo gives no quote time).")
+    ahead = (f" {a['ahead']} readings carried an `updated` later than our receipt (up to {_f(a['ahead_max_s'])} s; "
+             "clock skew or a serve-time stamp), their age floored at 0." if a["ahead"] else "")
+    if not a["n"]:
+        out.append(f"Freshness: none of the {c['pairs']} pairs has a measured MarketData age (pairs stored before "
+                   "2026-12-05 compared `updated` with the refresh's start, clamped at 0: not a measurement).")
+    elif a["within_2s"]:
+        out.append(f"Freshness: every measured MarketData age ({a['n']} pairs) is {COLLAPSE_S} s or less: the `updated` "
+                   "stamp follows the request time, so it says nothing about how old a cached quote is (MarketData "
+                   "states cached data may be seconds to several minutes old). Use the lag test, not this age." + ahead)
+    else:
+        out.append(f"Freshness: MarketData quotes were {_f(a['median'])} s old at the median (p90 {_f(a['p90'])} s; "
+                   f"{a['n']} measured pairs, {a['not_measured']} older pairs without a measurement); Yahoo's are "
+                   f"nominally ~{YAHOO_NOMINAL_DELAY_S // 60} min behind (Yahoo gives no quote time)." + ahead)
     lt = rep["lag_test"]["mid"]
     if lt["informative"] >= MIN_LAG_PAIRS:
         mode, share = lt["mode_lag"], lt["best_lag_pct"].get(lt["mode_lag"])
@@ -346,6 +411,13 @@ def conclusions(rep: dict) -> list[str]:
         out.append(f"Verdict: the option verdict (spread / liquidity, the 26% Yahoo-lag figure's definition) differed "
                    f"in {ov['differ_pct']}% of {ov['compared']} pairs ({c['ticker_sessions']} ticker-sessions); "
                    f"Yahoo's was worse {ov['yahoo_worse']} times, better {ov['yahoo_better']}.")
+    iv = c["signed"]["iv_pts"]
+    if iv["n"]:
+        side = "higher" if (iv["median"] or 0) > 0 else "lower" if (iv["median"] or 0) < 0 else "no different"
+        out.append(f"IV direction: MarketData's at-the-money IV minus Yahoo's, same contract: median {_f(iv['median'])} pts "
+                   f"(p10 {_f(iv['p10'])}, p90 {_f(iv['p90'])}), MarketData higher in {_f(iv['positive_pct'])}% of "
+                   f"{iv['n']} pairs: MarketData's IV is {side} at the median. The radar's IV cost score compares a "
+                   "MarketData IV with a Yahoo-captured iv_daily history, so a one-sided gap shifts that score.")
     m = c["sizes"]["mid_pct"]
     if m["n"]:
         fm = rep["fast"]["sizes"]["mid_pct"]
@@ -359,7 +431,7 @@ def _sec_lines(title: str, s: dict) -> list[str]:
     head = f"{title}: {s['pairs']} pairs, {s['tickers']} tickers, {s['ticker_sessions']} ticker-sessions"
     if s["pairs"] < MIN_SECTION_PAIRS:
         return [head + " (too few for percentages)"]
-    d, z = s["disagree"], s["sizes"]
+    d, z, g = s["disagree"], s["sizes"], s["signed"]
     names = (("atm_strike", "ATM strike"), ("liquidity", "liquidity"), ("iv_label", "IV label"),
              ("spread_bucket", "spread bucket"), ("option_verdict", "option verdict"),
              ("option_side_verdict", "option-side verdict"))
@@ -367,7 +439,11 @@ def _sec_lines(title: str, s: dict) -> list[str]:
             "  differ: " + " · ".join(f"{t} {_f(d[k]['differ_pct'], '%')}" for k, t in names),
             f"  |diff| median/p90: mid {_f(z['mid_pct']['median'])}/{_f(z['mid_pct']['p90'])}% (n {z['mid_pct']['n']}) · "
             f"IV {_f(z['iv_pts']['median'])}/{_f(z['iv_pts']['p90'])} pts · spread {_f(z['spread_pts']['median'])}/"
-            f"{_f(z['spread_pts']['p90'])} pts · stock {_f(z['stock_pct']['median'])}/{_f(z['stock_pct']['p90'])}%"]
+            f"{_f(z['spread_pts']['p90'])} pts · stock {_f(z['stock_pct']['median'])}/{_f(z['stock_pct']['p90'])}%",
+            f"  MarketData - Yahoo median [p10, p90], share higher: IV {_f(g['iv_pts']['median'])} "
+            f"[{_f(g['iv_pts']['p10'])}, {_f(g['iv_pts']['p90'])}] pts, {_f(g['iv_pts']['positive_pct'], '%')} (n "
+            f"{g['iv_pts']['n']}) · mid {_f(g['mid_pct']['median'])} [{_f(g['mid_pct']['p10'])}, "
+            f"{_f(g['mid_pct']['p90'])}]%, {_f(g['mid_pct']['positive_pct'], '%')} (n {g['mid_pct']['n']})"]
 
 
 def text(rep: dict) -> str:
@@ -378,9 +454,15 @@ def text(rep: dict) -> str:
              "(pairs within a ticker-session are not independent)", ""]
     lines += ["Conclusions:"] + [f"- {x}" for x in rep["conclusions"]] + [""]
     a = rep["ages"]
-    lines.append(f"Quote age at the pair's time: MarketData median {_f(a['marketdata_s']['median'])} s, p90 "
-                 f"{_f(a['marketdata_s']['p90'])} s, max {_f(a['marketdata_s']['max'])} s (n {a['marketdata_s']['n']}) · "
-                 f"Yahoo nominal {a['yahoo_nominal_s']} s (no quote time) · Yahoo stock quote median "
+    m, dg = a["marketdata_s"], a["marketdata_date_minus_updated_s"]
+    lines.append(f"MarketData quote age (receipt - newest `updated`): measured on {m['n']} of {c['pairs']} pairs "
+                 f"({m['not_measured']} stored before the measurement existed) · median {_f(m['median'])} s, p90 "
+                 f"{_f(m['p90'])} s, max {_f(m['max'])} s · `updated` ahead of the receipt {m['ahead']} "
+                 f"(max {_f(m['ahead_max_s'])} s) · one `updated` per chain {m['one_stamp']}, several {m['many_stamps']} · "
+                 f"server Date - `updated` median {_f(dg['median'])} s [p10 {_f(dg['p10'])}, p90 {_f(dg['p90'])}] "
+                 f"(n {dg['n']})")
+    lines.append(f"Yahoo: "
+                 f"nominal {a['yahoo_nominal_s']} s (no quote time) · stock quote median "
                  f"{_f(a['yahoo_stock_quote_s']['median'])} s · ATM last trade median {_f(a['yahoo_last_trade_s']['median'])} s "
                  f"(a last trade, not a quote) · Yahoo read {_f(a['yahoo_read_after_md_s']['median'])} s after MarketData's")
     lines.append("")

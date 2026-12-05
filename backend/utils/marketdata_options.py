@@ -346,6 +346,8 @@ class OnDemandFeed:
 
     # ------------------------------------------------------------ chains
     def _fresh(self, newest: float | None, now: float) -> float | None:
+        """The chain's age against `now`, which must be the time the answer arrived (our clock after the request),
+        not the call's start: an `updated` later than the call's start was clamped to 0 that way."""
         age = None if newest is None else max(0.0, now - newest)
         if in_session(now) and (age is None or age > float(self.p["max_age_s"])):
             raise _Fail("stale")
@@ -426,7 +428,8 @@ class OnDemandFeed:
                 got = self._cached(ticker, consumer, now, cost)
                 if got is not None:
                     chains, spot, newest, how = got
-                    age = self._fresh(newest, now)
+                    received = self._clock()
+                    age = self._fresh(newest, received)
                     exps = sorted(e for e in chains if e >= today.isoformat())
                     picked = select_expiries(exps, mode, today)
                     chains = {e: chains[e] for e in picked if e in chains}
@@ -440,12 +443,14 @@ class OnDemandFeed:
                     if why:
                         raise _Fail(f"cache_miss+{why}")
                     chains, spot, newest, exps = self._live(ticker, mode, consumer, today, cost)
-                    age, how = self._fresh(newest, now), "live"
+                    received = self._clock()
+                    age, how = self._fresh(newest, received), "live"
                 result = {"ticker": ticker, "current_price": spot, "expirations": exps, "chains": chains,
                           "quote_source": {"source": "marketdata", "mode": how,
                                            "delayed": age is None or age > float(self.p["delayed_after_s"]),
                                            "quote_age_s": None if age is None else int(age),
-                                           "as_of": _iso(newest), "fallback": False, "fallback_reason": None,
+                                           "as_of": _iso(newest), "read_at": _iso(received),
+                                           "fallback": False, "fallback_reason": None,
                                            "credits": cost[0]}}
             except _Fail as f:
                 reason = f.reason
@@ -484,7 +489,7 @@ class OnDemandFeed:
                 if status in (204, 404) or not rows or body.get("s") != "ok":
                     raise _Fail("no_data")
                 row = {k: (v[0] if isinstance(v, list) and v else None) for k, v in body.items() if k != "s"}
-                mark, reason = mark_from_quote(row, now, self.p)
+                mark, reason = mark_from_quote(row, self._clock(), self.p)      # against the receipt time
             except _Fail as f:
                 reason = f.reason
             except Exception as e:  # noqa: BLE001

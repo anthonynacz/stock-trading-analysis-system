@@ -55,7 +55,11 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   scores the model and writes the forecasts) or `quant-audit` (changes nothing: prints the audit of the stored
   daily bars and the scorecard with its per-ticker breakdown, `--no-record`; output lands in the public run log)
   or `radar-compare` (changes nothing: `python -m radar.source_compare` in the running radar container, the
-  MarketData-vs-Yahoo option quote report of the source study; tickers and aggregate numbers only, public log).
+  MarketData-vs-Yahoo option quote report of the source study; tickers and aggregate numbers only, public log)
+  or `radar-probe` (writes nothing, spends a few MarketData credits, under 200: `python -m radar.marketdata_probe`
+  in the running radar container, two cached reads and one small live read per ticker that show whether a cached
+  answer's `updated` is the snapshot's time or the time it was served; tickers, times and numbers only, never the
+  token; `backend/radar/CLAUDE.md`).
 - **By hand on the server:** `scripts/deploy.sh [request]`.
 
 What `auto` rebuilds: `backend/` changes → `backend` and `radar` (one image); `frontend/` changes →
