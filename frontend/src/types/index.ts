@@ -36,7 +36,10 @@ export interface QuoteSourceTag {
   source: 'marketdata' | 'yahoo';
   delayed: boolean;
   quote_age_s: number | null;
+  /** MarketData: the chain's newest `updated` stamp (on a cached answer possibly the serve time, not the quote's). */
   as_of: string | null;
+  /** MarketData: when the answer arrived (absent on older results). */
+  read_at?: string | null;
   mode?: 'cached' | 'live' | null;
   fallback: boolean;
   fallback_reason: string | null;
@@ -1285,11 +1288,27 @@ export interface RadarOptionMetrics {
   source?: 'marketdata' | 'yahoo';
   /** Yahoo always; MarketData when its chain was more than 5 minutes old. */
   delayed?: boolean;
-  /** Age of the MarketData chain at the refresh, seconds. */
+  /** Age of the MarketData chain: its receipt time minus its newest `updated` stamp, seconds (floored at 0). */
   quote_age_s?: number | null;
+  /** How MarketData was read: cached (a stored copy, stated seconds to minutes old) or live. Absent before 2026-12-05. */
+  quote_mode?: 'cached' | 'live' | null;
+  /** The raw times behind quote_age_s (backend radar/marketdata.py quote_stamp; epoch seconds). */
+  quote_stamp?: RadarQuoteStamp | null;
   /** Yahoo served this row although MarketData is on, and why (`fallback_reason`). */
   fallback?: boolean;
   fallback_reason?: string | null;
+}
+
+export interface RadarQuoteStamp {
+  received_at: number;
+  server_date: number | null;
+  updated_min: number | null;
+  updated_max: number | null;
+  updated_distinct: number | null;
+  contracts: number | null;
+  age_s: number | null;
+  /** Seconds the `updated` stamp was later than the receipt (clock skew or a serve-time stamp), else null. */
+  ahead_s: number | null;
 }
 
 /** MarketData option feed of the radar's option refresh (`GET /api/radar` `option_feed`; null without a token). */
@@ -1307,7 +1326,14 @@ export interface RadarOptionFeed {
   disabled: string | null;
   exhausted: boolean;
   blocked_until: string | null;
-  day: { credits_used: number; requests: number; by_source: Record<string, number>; fallbacks: Record<string, number> };
+  day: {
+    credits_used: number;
+    requests: number;
+    by_source: Record<string, number>;
+    fallbacks: Record<string, number>;
+    /** Readings whose `updated` was later than our receipt time (absent on older documents). */
+    stamp_ahead?: number;
+  };
   last: {
     at: string;
     tickers: number;
@@ -1336,11 +1362,20 @@ export interface RadarQuoteAgeSummary {
   p90_le_s: number | null;
   over_last_edge: boolean;
   max_s: number | null;
+  /** Readings whose `updated` stamp was later than the receipt (their age floored at 0). */
+  ahead?: number;
+  /** Readings whose chain carried one `updated` value for every contract / several. */
+  one_stamp?: number;
+  many_stamps?: number;
+  /** Every age of the day is 2 s or less (10+ readings): the stamp follows the read, not the quote. */
+  within_2s?: boolean;
 }
 
 export interface RadarQuoteAges {
   /** ET date the counts belong to (starts over each day). */
   day: string;
+  /** "receipt": age = receipt time minus `updated`. Absent: the old measurement (refresh start, clamped: always 0). */
+  basis?: 'receipt';
   edges: number[];
   full: { n: number; summary: RadarQuoteAgeSummary };
   fast: { n: number; summary: RadarQuoteAgeSummary };

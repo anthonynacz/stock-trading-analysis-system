@@ -238,10 +238,15 @@ MARKETDATA: dict = {
     # Fast refreshes ask for a copy at most this old: one older than the interval is what the last refresh
     # already stored (no credit spent on a repeat); the full refresh keeps cached_maxage_min.
     "fast_maxage_min": 2,
-    # Freshness (the `updated` stamp, newest contract of the response). During the regular session a chain older
-    # than max_age_s counts as failed (Yahoo serves the ticker); older than delayed_after_s it is shown as delayed.
+    # Freshness: age = the time the answer arrived (our clock) minus the newest `updated` of the response. During the
+    # regular session a chain older than max_age_s counts as failed (Yahoo serves the ticker); older than
+    # delayed_after_s it is shown as delayed. Whether `updated` on a cached answer is the snapshot's time or the time
+    # it was served is not known yet (radar.marketdata_probe settles it): if it is a serve time, neither rule can
+    # trigger. An `updated` later than the receipt by more than stamp_ahead_tol_s is counted (stamp_ahead), the age
+    # floored at 0.
     "max_age_s": 600,
     "delayed_after_s": 300,
+    "stamp_ahead_tol_s": 2,
     # Breaker per endpoint (chain, expirations), the radar's data-source pattern (radar/fetch.py): this many failed
     # requests in a row open it; while open every probe_every-th ticker tries again; good_to_close probes close it.
     "breaker_trip": 3,

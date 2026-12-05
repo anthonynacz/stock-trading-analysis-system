@@ -1,5 +1,5 @@
 import type { Position, QuoteSourceTag } from '../../types';
-import { QuoteDelay } from '../radar/OptionInfo';
+import { CACHED_NOTE, QuoteDelay } from '../radar/OptionInfo';
 import { fmtEt, fmtEtDay, toMs } from '../radar/clock';
 
 /** `14:32 ET` today, `Wed, Dec 2, 16:00 ET` on another day. */
@@ -9,12 +9,24 @@ function when(t: number): string {
 
 /**
  * Where an on-demand option result's quotes came from (backend utils/marketdata_options.py): "real-time" for a
- * current MarketData chain, otherwise the radar's QuoteDelay wording ("delayed ~15 min" when Yahoo answered while
+ * current live MarketData read, "MarketData" (read time only) for a cached one, otherwise the radar's QuoteDelay wording ("delayed ~15 min" when Yahoo answered while
  * MarketData is on, "quotes N min old" / "last session quotes" for an old MarketData chain). Nothing for a plain
  * Yahoo answer without a MarketData token, as on the radar.
  */
 export function QuoteSource({ tag }: { tag: QuoteSourceTag | null | undefined }) {
   if (!tag) return null;
+  if (tag.source === 'marketdata' && !tag.delayed && tag.mode === 'cached') {
+    // A cached answer's `updated` may be the time it was served: claim the read time only.
+    const read = toMs(tag.read_at ?? null);
+    return (
+      <span
+        className="px-1.5 py-px rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px] font-semibold cursor-help whitespace-nowrap"
+        title={`Option quotes from MarketData's cache${read !== null ? `, read ${when(read)}` : ''}. ${CACHED_NOTE}`}
+      >
+        MarketData
+      </span>
+    );
+  }
   if (tag.source === 'marketdata' && !tag.delayed) {
     const at = toMs(tag.as_of);
     return (

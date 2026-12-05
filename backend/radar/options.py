@@ -389,12 +389,16 @@ def routed_chains(primary: Chains | None, fallback: Chains, sources: dict[str, s
 def tag_source(doc: dict, source: str, feed: Any = None, symbol: str | None = None) -> dict:
     """Where the reading came from: `source` (marketdata / yahoo) and `delayed` (Yahoo always, ~15 minutes;
     MarketData when its chain was older than MARKETDATA.delayed_after_s). With MarketData on, a Yahoo row is a
-    `fallback` and carries the reason; `quote_age_s` is the MarketData chain's age."""
+    `fallback` and carries the reason; `quote_age_s` is the MarketData chain's age (receipt time minus its newest
+    `updated`), `quote_mode` how it was read (cached / live) and `quote_stamp` the raw times behind the age
+    (radar.marketdata.quote_stamp)."""
     doc["source"] = source
     if source == "marketdata":
         meta = (feed.meta.get(symbol) if feed is not None else None) or {}
         doc["delayed"] = bool(meta.get("delayed", True))
         doc["quote_age_s"] = meta.get("age_s")
+        doc["quote_mode"] = meta.get("mode")
+        doc["quote_stamp"] = meta.get("stamp")
     else:
         doc["delayed"] = True
         if feed is not None:
@@ -615,7 +619,8 @@ def baselines_for(store: Any, session_date: str | None) -> dict[str, dict]:
 # reasons) stays in radar_option_metrics only.
 HISTORY_KEYS = ("as_of", "price", "has_options", "expiry", "dte", "iv_pct", "hv_pct", "iv_hv", "term_ratio",
                 "iv_change_pct", "earnings_before_expiry", "liquidity", "atm", "ntm_call_oi", "sides",
-                "source", "delayed", "quote_age_s", "iv_30d_pct", "iv_clean", "earnings_date")
+                "source", "delayed", "quote_age_s", "quote_mode", "quote_stamp", "iv_30d_pct", "iv_clean",
+                "earnings_date")
 
 
 def history_doc(doc: dict) -> dict:
@@ -759,7 +764,7 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
         except Exception as e:  # noqa: BLE001 - a fresh budget day; the header corrects the count
             logger.info("options: option feed state unreadable: %s", type(e).__name__)
             feed_state = None
-        feed = MarketDataFeed(tok, feed_state, now, fetch=md_fetch)
+        feed = MarketDataFeed(tok, feed_state, now, fetch=md_fetch, clock=clock)
         hints = spot_hints(state)
         primary = feed.chains(lambda s: "radar" if s in radar_names else "mover", hints.get)
         get_chain = routed_chains(primary, get_chain, sources)
@@ -820,8 +825,8 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
     res = {"status": status, "tickers": len(syms), "ok": len(got), "failed": failed, "kept_previous": stale,
            "sources": by_source, "duration_ms": int((time.monotonic() - t0) * 1000)}
     if feed is not None:
-        _add_ages(feed, now, "full", [d.get("quote_age_s") for d in got.values() if d.get("source") == "marketdata"],
-                  by_source)
+        md_rows = [d for d in got.values() if d.get("source") == "marketdata"]
+        _add_ages(feed, now, "full", md_rows, by_source)
         doc = feed.doc({s: sources.get(s, "yahoo") for s in syms})
         res["marketdata"] = {"credits_used": doc["last"]["credits_used"], "left": doc["left"],
                              "fallbacks": doc["last"]["fallbacks"]}
@@ -847,22 +852,31 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
     return res
 
 
-def _add_ages(feed: Any, now: float, kind: str, ages: list, rows: dict[str, int] | None = None) -> None:
-    """This refresh's quote ages into the feed's quote_ages block (radar/quote_ages.py); never fails a refresh."""
+def _add_ages(feed: Any, now: float, kind: str, docs: list[dict], rows: dict[str, int] | None = None) -> None:
+    """These MarketData readings' ages and stamps into the feed's quote_ages block (radar/quote_ages.py); never
+    fails a refresh."""
     try:
         from .quote_ages import add
-        feed.carry["quote_ages"] = add(feed.carry.get("quote_ages"), now, kind, ages, rows)
+        feed.carry["quote_ages"] = add(feed.carry.get("quote_ages"), now, kind, [d.get("quote_age_s") for d in docs],
+                                       rows, stamps=[d.get("quote_stamp") for d in docs])
     except Exception:  # noqa: BLE001
         logger.warning("options: quote ages not counted", exc_info=True)
 
 
-def _quote_at(doc: dict | None) -> float | None:
-    """When a row's quotes were current: its as_of minus the MarketData chain's age."""
-    try:
-        at = datetime.strptime(str((doc or {}).get("as_of")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
-    return at.timestamp() - float(_num((doc or {}).get("quote_age_s")) or 0.0)
+def quote_key(doc: dict | None) -> tuple:
+    """What a fast refresh compares to decide whether a reading changed anything: the stock price, the expiry and
+    the at-the-money bid / ask / mid / IV of both sides. Content, not the `updated` stamp, which may follow the
+    request time rather than the quote's."""
+    d = doc or {}
+    out: list = [d.get("price"), d.get("expiry")]
+    for kind in ("call", "put"):
+        a = (((d.get("sides") or {}).get(kind) or {}).get("atm")) or {}
+        out += [a.get("strike"), a.get("bid"), a.get("ask"), a.get("mid"), a.get("iv_pct")]
+    return tuple(out)
+
+
+def _stamp_max(doc: dict | None) -> float | None:
+    return _num(((doc or {}).get("quote_stamp") or {}).get("updated_max"))
 
 
 def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: dict = OPTIONS,
@@ -872,8 +886,9 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
 
     Only rows written today from MarketData are refreshed (a Yahoo row means the full refresh could not use
     MarketData for that name; switching it here would reset its first IV reading). Per ticker one cached
-    request (MARKETDATA.fast_maxage_min); no live read, no Yahoo, no FMP. A miss, a failure, an empty or a not
-    newer quote keeps the row as it is ("kept"). A new row is built exactly as the full refresh builds it
+    request (MARKETDATA.fast_maxage_min); no live read, no Yahoo, no FMP. A miss, a failure, an empty quote, an
+    older snapshot (`updated` before the row's: "not_newer") or a reading whose price and at-the-money quotes equal
+    the row's ("unchanged", decided by content: the stamp may follow the request time) keeps the row ("kept"). A new row is built exactly as the full refresh builds it
     (ticker_metrics, the source tag, iv_first and the IV change, iv_risk, the IV score) with the previous row's
     market context and earnings dates carried. Nothing goes to radar_option_history (option_lag pairs Yahoo
     rows only). Without a token, in live mode, or while the feed is off or under fast_floor: no request, no
@@ -893,7 +908,7 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
     except Exception as e:  # noqa: BLE001 - without the budget state a fast refresh does not run
         logger.info("options: option feed state unreadable: %s", type(e).__name__)
         return {"status": "off", "reason": "no_feed_state"}
-    feed = MarketDataFeed(tok, feed_state, now, fetch=md_fetch, fast=True)
+    feed = MarketDataFeed(tok, feed_state, now, fetch=md_fetch, fast=True, clock=clock)
     why = feed.blocked()
     if why:
         return {"status": "off", "reason": why}
@@ -906,7 +921,7 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
     today = et_date(now)
 
     def usable(p: dict | None) -> str | None:
-        if not p or _quote_at(p) is None or et_date(_epoch_of(p.get("as_of")) or 0) != today:
+        if not p or _epoch_of(p.get("as_of")) is None or et_date(_epoch_of(p.get("as_of")) or 0) != today:
             return "no_row_today"
         return None if p.get("source") == "marketdata" else "yahoo_row"
 
@@ -926,6 +941,7 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
     names = radar_list + mover_syms
     syms += mover_syms
     got: dict[str, dict] = {}
+    read: list[dict] = []                    # every MarketData reading of this refresh (the quote-age histogram)
     if syms:
         base = baselines_for(store, (state.get("session") or {}).get("date"))
         get_chain = feed.chains(lambda s: "radar" if s in radar_names else "mover", spot_hints(state).get)
@@ -938,8 +954,13 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
             tag_source(d, "marketdata", feed, s)
             if empty_quotes(d):
                 kept[s] = "empty"
-            elif (_quote_at(d) or 0.0) <= (_quote_at(prev[s]) or 0.0):
-                kept[s] = "not_newer"          # the cache gave back what the row already has
+                continue
+            read.append(d)
+            new_at, old_at = _stamp_max(d), _stamp_max(prev[s])
+            if new_at is not None and old_at is not None and new_at < old_at:
+                kept[s] = "not_newer"          # an older snapshot than the row's (by `updated`)
+            elif quote_key(d) == quote_key(prev[s]):
+                kept[s] = "unchanged"          # same price and at-the-money quotes as the row: nothing to write
             else:
                 got[s] = d
     if got:
@@ -962,7 +983,7 @@ def refresh_fast(store: Any, *, clock: Callable[[], float] = time.time, params: 
            "updated": len(got), "kept": len(kept), "kept_reasons": reasons,
            "duration_ms": int((time.monotonic() - t0) * 1000)}
     if syms:                                 # a request was made: the budget and the fast counters move
-        _add_ages(feed, now, "fast", [d.get("quote_age_s") for d in got.values()])
+        _add_ages(feed, now, "fast", read)
         doc = feed.doc({}, fast_result=res)
         res["marketdata"] = {"credits_used": feed.run["credits_used"], "left": doc["left"]}
         try:

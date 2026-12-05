@@ -24,6 +24,7 @@ The token travels in the Authorization header only, never in a URL, a log line o
 from __future__ import annotations
 
 import calendar
+import email.utils
 import logging
 import os
 import threading
@@ -145,6 +146,40 @@ def translate(body: dict) -> tuple[dict[int, dict], float | None, float | None]:
     return chains, spot, newest
 
 
+def stamp_stats(body: Any) -> dict | None:
+    """The raw `updated` stamps of one chain response: {"min", "max", "distinct", "n"} (epoch seconds), None when
+    it carries none. One distinct value for the whole chain = a snapshot time (or a serve time); many = per-contract
+    quote times."""
+    upd = body.get("updated") if isinstance(body, dict) else None
+    vals = [v for v in (_num(x) for x in upd) if v is not None] if isinstance(upd, list) else []
+    if not vals:
+        return None
+    return {"min": int(min(vals)), "max": int(max(vals)), "distinct": len(set(vals)), "n": len(vals)}
+
+
+def http_date(value: Any) -> float | None:
+    """The epoch of an HTTP `Date` header (the server's clock when it answered), None when absent or unreadable."""
+    if not value:
+        return None
+    try:
+        return email.utils.parsedate_to_datetime(str(value)).timestamp()
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def quote_stamp(received_at: float, server_date: float | None, stats: dict | None, newest: float | None,
+                tol_s: float) -> dict:
+    """What one MarketData reading says about time, kept with the row: our receipt time, the server's Date header,
+    the chain's `updated` min / max / distinct count, the age (receipt - newest `updated`, floored at 0) and, when
+    `updated` is later than the receipt by more than tol_s (clock skew or a serve-time stamp), by how much."""
+    raw = None if newest is None else received_at - newest
+    return {"received_at": round(received_at, 1), "server_date": None if server_date is None else int(server_date),
+            "updated_min": (stats or {}).get("min"), "updated_max": None if newest is None else int(newest),
+            "updated_distinct": (stats or {}).get("distinct"), "contracts": (stats or {}).get("n"),
+            "age_s": None if raw is None else int(max(0.0, raw)),
+            "ahead_s": round(-raw, 1) if raw is not None and raw < -tol_s else None}
+
+
 def result_doc(symbol: str, expirations: list[int], chain: dict | None, spot: float | None) -> dict:
     """Yahoo's optionChain.result[0]: the expiry list, the quote block radar.options reads (regularMarketPrice;
     MarketData has no earnings dates or average volume: FMP context and the baseline pack supply those) and one
@@ -221,7 +256,8 @@ class MarketDataFeed:
         self._fast_state = st.get("fast") if isinstance(st.get("fast"), dict) else {}
         day = st.get("day") if isinstance(st.get("day"), dict) else {}
         self.day = {"credits_used": int(day.get("credits_used") or 0), "requests": int(day.get("requests") or 0),
-                    "by_source": dict(day.get("by_source") or {}), "fallbacks": dict(day.get("fallbacks") or {})}
+                    "by_source": dict(day.get("by_source") or {}), "fallbacks": dict(day.get("fallbacks") or {}),
+                    "stamp_ahead": int(day.get("stamp_ahead") or 0)}
         self.remaining = st.get("remaining") if isinstance(st.get("remaining"), int) else None
         self.limit = st.get("limit") if isinstance(st.get("limit"), int) else None
         self.disabled = st.get("disabled")             # unauthorized / plan: off until the next reset
@@ -229,9 +265,10 @@ class MarketDataFeed:
         self.blocked_until = _epoch(st.get("blocked_until"))
         br = st.get("breakers") if isinstance(st.get("breakers"), dict) else {}
         self.breakers = {e: _fresh_breaker(br.get(e)) for e in ENDPOINTS}
+        # stamp_ahead: readings whose `updated` was later than our receipt time by more than stamp_ahead_tol_s.
         self.run = {"credits_used": 0, "requests": 0, "cache_hits": 0, "cache_misses": 0, "live": 0,
-                    "fallbacks": {}, "delayed": 0}
-        self.meta: dict[str, dict] = {}                # symbol -> {age_s, delayed, mode}
+                    "fallbacks": {}, "delayed": 0, "stamp_ahead": 0}
+        self.meta: dict[str, dict] = {}                # symbol -> {age_s, delayed, mode, stamp}
         self.reasons: dict[str, str] = {}              # symbol -> why it fell back to Yahoo
         self._cache: dict[str, dict[int, dict]] = {}
         self._spot: dict[str, float | None] = {}       # the radar's latest price: the strike window
@@ -294,8 +331,9 @@ class MarketDataFeed:
             self.run["fallbacks"][reason] = self.run["fallbacks"].get(reason, 0) + 1
 
     # ------------------------------------------------------------ requests
-    def _request(self, endpoint: str, path: str, params: dict) -> tuple[int, Any]:
-        """One GET under the breaker. Returns (status, body) for 200 / 203 / 204; raises _Failure otherwise."""
+    def _request(self, endpoint: str, path: str, params: dict) -> tuple[int, Any, dict]:
+        """One GET under the breaker. Returns (status, body, rx) for 200 / 203 / 204, rx = {"at": our clock when
+        the answer arrived, "date": the server's Date header}; raises _Failure otherwise."""
         with self._lock:
             if not self._breaker_allows(endpoint):
                 raise _Failure("breaker_open")
@@ -307,6 +345,7 @@ class MarketDataFeed:
             with self._lock:
                 self._record(endpoint, False)
             raise _Failure("network") from None
+        rx = {"at": self._clock(), "date": http_date((headers or {}).get("date"))}
         with self._lock:
             self._account(headers or {}, status, body)
             if status in (200, 203, 204):
@@ -314,7 +353,7 @@ class MarketDataFeed:
                     self._record(endpoint, False)
                     raise _Failure("bad_body")
                 self._record(endpoint, True)
-                return status, body
+                return status, body, rx
             if status == 401:
                 self.disabled = "unauthorized"
             elif status == 402:
@@ -327,7 +366,7 @@ class MarketDataFeed:
                 else:
                     self._record(endpoint, False)        # too many concurrent requests
             elif status == 404:
-                return status, None                          # no data for the symbol: not the source's fault
+                return status, None, rx                      # no data for the symbol: not the source's fault
             else:
                 self._record(endpoint, False)
         reason = {401: "unauthorized", 402: "plan", 403: "ip_blocked", 429: "rate_limited"}.get(status, f"http_{status}")
@@ -364,15 +403,21 @@ class MarketDataFeed:
             return {"strike": f"{spot * (1 - band):.2f}-{spot * (1 + band):.2f}"}
         return {"strikeLimit": int(limit or self.p["strike_limit"])}
 
-    def _check_fresh(self, newest: float | None) -> float | None:
-        """The chain's age in seconds; raises when it is too old during the regular session."""
-        age = None if newest is None else max(0.0, self.now - newest)
+    def _check_fresh(self, stamp: dict) -> float | None:
+        """The chain's age in seconds: the time the answer arrived minus its newest `updated` (not the refresh's
+        start: on 2026-12-04 that comparison, clamped at 0, gave 0 for every reading). A stamp later than the
+        receipt is counted (stamp_ahead) and the age floored at 0. Raises when too old during the regular session."""
+        age = stamp.get("age_s")
+        if stamp.get("ahead_s") is not None:
+            with self._lock:
+                self.run["stamp_ahead"] += 1
+                self.day["stamp_ahead"] += 1
         if in_session(self.now) and (age is None or age > float(self.p["max_age_s"])):
             raise _Failure("stale")
         return age
 
-    def _chain(self, symbol: str, params: dict) -> tuple[dict[int, dict], float | None, float | None] | None:
-        status, body = self._request("chain", f"options/chain/{symbol}/", params)
+    def _chain(self, symbol: str, params: dict) -> tuple[dict[int, dict], float | None, float | None, dict] | None:
+        status, body, rx = self._request("chain", f"options/chain/{symbol}/", params)
         if status == 204:
             return None
         if status == 404 or not isinstance(body, dict) or body.get("s") != "ok":
@@ -381,12 +426,14 @@ class MarketDataFeed:
         if not chains or not spot:
             raise _Failure("no_data")
         self._px[symbol] = spot
-        return chains, spot, newest
+        stamp = quote_stamp(rx["at"], rx["date"], stamp_stats(body), newest, float(self.p.get("stamp_ahead_tol_s", 2)))
+        return chains, spot, newest, stamp
 
-    def _note(self, symbol: str, age: float | None, mode: str) -> None:
+    def _note(self, symbol: str, age: float | None, mode: str, stamp: dict | None = None) -> None:
         delayed = age is None or age > float(self.p["delayed_after_s"])
         with self._lock:
-            self.meta[symbol] = {"age_s": None if age is None else int(age), "delayed": delayed, "mode": mode}
+            self.meta[symbol] = {"age_s": None if age is None else int(age), "delayed": delayed, "mode": mode,
+                                 "stamp": stamp}
             if delayed:
                 self.run["delayed"] += 1
 
@@ -404,12 +451,12 @@ class MarketDataFeed:
             got = self._chain(symbol, {"mode": "cached", "maxage": f"{maxage}min",
                                        "dte": f"0-{int(self.p['window_dte'])}", **self._strike_params(symbol)})
             if got is not None:
-                chains, spot, newest = got
-                age = self._check_fresh(newest)
+                chains, spot, newest, stamp = got
+                age = self._check_fresh(stamp)
                 with self._lock:
                     self.run["cache_hits"] += 1
                 self._cache[symbol] = chains
-                self._note(symbol, age, "cached")
+                self._note(symbol, age, "cached", stamp)
                 exps = sorted(chains)
                 chosen = pick_expiry(exps, today, int(self.o["min_dte"]))
                 return result_doc(symbol, exps, chains.get(chosen), spot)
@@ -421,7 +468,7 @@ class MarketDataFeed:
             reason = self._gate(tier, live=True)
         if reason:
             raise _Failure(reason if self.p["mode"] == "live" else f"cache_miss+{reason}")
-        status, body = self._request("expirations", f"options/expirations/{symbol}/", {})
+        status, body, _rx = self._request("expirations", f"options/expirations/{symbol}/", {})
         if status == 404 or not isinstance(body, dict) or body.get("s") != "ok":
             raise _Failure("no_data")
         exps = []
@@ -438,12 +485,12 @@ class MarketDataFeed:
                                    **self._strike_params(symbol)})
         if got is None:
             raise _Failure("no_data")
-        chains, spot, newest = got
-        age = self._check_fresh(newest)
+        chains, spot, newest, stamp = got
+        age = self._check_fresh(stamp)
         with self._lock:
             self.run["live"] += 1
         self._cache[symbol] = dict(chains)
-        self._note(symbol, age, "live")
+        self._note(symbol, age, "live", stamp)
         return result_doc(symbol, exps, chains.get(chosen), spot)
 
     def _later(self, symbol: str, expiry: int) -> dict | None:
@@ -504,7 +551,7 @@ class MarketDataFeed:
                             "kept_reasons": dict(result.get("kept_reasons") or {}),
                             "credits_used": self.run["credits_used"], "requests": self.run["requests"],
                             "cache_hits": self.run["cache_hits"], "cache_misses": self.run["cache_misses"],
-                            "duration_ms": result.get("duration_ms")}
+                            "stamp_ahead": self.run["stamp_ahead"], "duration_ms": result.get("duration_ms")}
         return fast
 
     def doc(self, sources: dict[str, str], fast_result: dict | None = None) -> dict:
@@ -537,5 +584,6 @@ def marketdata_chains(fetch: MdFetch | None, tok: str, *, now: float | None = No
                       params: dict = MARKETDATA) -> Chains:
     """A stand-alone MarketData Chains provider (one feed, no persisted state): for the smoke test and tools.
     radar.options.refresh builds a MarketDataFeed itself to persist the budget between refreshes."""
-    feed = MarketDataFeed(tok, state, time.time() if now is None else now, fetch=fetch, params=params)
+    clock = time.time if now is None else (lambda: now)       # a given `now` pins receipt times too (tests, replays)
+    feed = MarketDataFeed(tok, state, clock(), fetch=fetch, params=params, clock=clock)
     return feed.chains(tier_of, spot_of)

@@ -66,7 +66,7 @@ class MD:
 
 
 def feed(md: MD, *, now: float = NOW, state: dict | None = None, **p) -> MarketDataFeed:
-    return MarketDataFeed(TOKEN, state, now, fetch=md, params={**MARKETDATA, **p})
+    return MarketDataFeed(TOKEN, state, now, fetch=md, params={**MARKETDATA, **p}, clock=lambda: now)
 
 
 def metrics(f: MarketDataFeed, sym: str = "AAPL", tier: str = "radar", now: float = NOW) -> dict | None:
@@ -105,8 +105,12 @@ def test_cached_mode_one_request_serves_every_expiry_the_metrics_need():
     assert doc["weeklies"] is True
     # The radar's own Black-Scholes delta, not the provider's (0.5x either way, but computed the same for both sources).
     assert doc["sides"]["call"]["atm"]["delta"] == options.greeks(355.58, 355.0, doc["iv_pct"], 7, "call")["delta"]
-    assert f.meta["AAPL"] == {"age_s": 0, "delayed": False, "mode": "cached"}
-    assert f.run["cache_hits"] == 1 and f.run["credits_used"] == 1
+    # The fixture's `updated` (16:00 ET) is 60 s after the pinned receipt time (15:59): counted, age floored at 0.
+    assert f.meta["AAPL"] == {"age_s": 0, "delayed": False, "mode": "cached",
+                              "stamp": {"received_at": NOW, "server_date": None, "updated_min": UPDATED,
+                                        "updated_max": UPDATED, "updated_distinct": 1, "contracts": 156,
+                                        "age_s": 0, "ahead_s": 60.0}}
+    assert f.run["cache_hits"] == 1 and f.run["credits_used"] == 1 and f.run["stamp_ahead"] == 1
 
 
 def test_no_radar_price_falls_back_to_the_strike_limit():
@@ -274,6 +278,80 @@ def test_a_few_minutes_old_cached_chain_is_shown_as_delayed():
     f = feed(MD(), now=within)
     metrics(f, now=within)
     assert f.meta["AAPL"]["delayed"] is False
+
+
+# ---------------------------------------------------------------- age against the receipt time (2026-12-05)
+
+class Slow(MD):
+    """MD whose answers arrive `took` seconds after the request (the feed's clock advances), with a Date header
+    `date_skew` seconds off our clock, and optional per-contract `updated` values."""
+
+    def __init__(self, clock: list[float], took: float, *, date_skew: float = 0.0, spread_stamps: bool = False, **k):
+        super().__init__(**k)
+        self.clock, self.took, self.date_skew, self.spread_stamps = clock, took, date_skew, spread_stamps
+
+    def __call__(self, url: str, params: dict, timeout: float):
+        st, h, body = super().__call__(url, params, timeout)
+        self.clock[0] += self.took
+        h = {**h, "date": __import__("email.utils").utils.formatdate(self.clock[0] + self.date_skew, usegmt=True)}
+        if self.spread_stamps and isinstance(body, dict):
+            body = {**body, "updated": [UPDATED - 7 * (i % 3) for i in range(len(body["updated"]))]}
+        return st, h, body
+
+
+def slow_feed(md: Slow, clock: list[float], now: float) -> MarketDataFeed:
+    return MarketDataFeed(TOKEN, None, now, fetch=md, params=dict(MARKETDATA), clock=lambda: clock[0])
+
+
+def test_age_is_receipt_time_minus_updated_not_the_refresh_start():
+    # The refresh starts 30 s before the snapshot stamp; the answer arrives 45 s later: 15 s after `updated`.
+    start = UPDATED - 30
+    clock = [start]
+    f = slow_feed(Slow(clock, 45.0, date_skew=-1.0), clock, start)
+    metrics(f, now=start)
+    m = f.meta["AAPL"]
+    assert m["age_s"] == 15 and m["stamp"]["received_at"] == start + 45 and m["stamp"]["ahead_s"] is None
+    assert m["stamp"]["server_date"] == start + 44                    # the server's Date header, raw
+    assert f.run["stamp_ahead"] == 0
+    # The old measurement (refresh start minus `updated`, clamped) would have said 0 here.
+    assert max(0.0, start - UPDATED) == 0
+
+
+def test_a_stamp_ahead_of_the_receipt_is_counted_floored_and_kept_raw():
+    start = UPDATED - 100
+    clock = [start]
+    f = slow_feed(Slow(clock, 1.0), clock, start)                     # arrives 99 s before its own `updated`
+    doc = metrics(f, now=start)
+    options.tag_source(doc, "marketdata", f, "AAPL")
+    assert doc["quote_age_s"] == 0 and doc["quote_mode"] == "cached"
+    assert doc["quote_stamp"]["ahead_s"] == 99.0 and doc["quote_stamp"]["updated_max"] == UPDATED
+    assert f.run["stamp_ahead"] == 1 and f.day["stamp_ahead"] == 1
+    out = f.doc({"AAPL": "marketdata"})
+    assert out["last"]["stamp_ahead"] == 1 and out["day"]["stamp_ahead"] == 1
+    # Within the tolerance (2 s) it is ordinary clock noise: not counted.
+    clock = [UPDATED - 2]
+    f = slow_feed(Slow(clock, 1.0), clock, UPDATED - 2)
+    metrics(f, now=UPDATED - 2)
+    assert f.run["stamp_ahead"] == 0 and f.meta["AAPL"]["stamp"]["ahead_s"] is None
+
+
+def test_distinct_updated_values_are_counted():
+    from radar.marketdata import stamp_stats
+    clock = [UPDATED + 5]
+    f = slow_feed(Slow(clock, 0.5, spread_stamps=True), clock, UPDATED + 5)
+    metrics(f, now=UPDATED + 5)
+    st = f.meta["AAPL"]["stamp"]
+    assert (st["updated_min"], st["updated_max"], st["updated_distinct"]) == (UPDATED - 14, UPDATED, 3)
+    assert stamp_stats(load("chain_aapl_window"))["distinct"] == 1     # the recorded sample: one snapshot time
+    assert stamp_stats({"updated": []}) is None and stamp_stats(None) is None
+
+
+def test_the_history_doc_carries_the_mode_and_the_raw_stamp():
+    clock = [UPDATED + 20]
+    f = slow_feed(Slow(clock, 1.0), clock, UPDATED + 20)
+    doc = options.tag_source(metrics(f, now=UPDATED + 20), "marketdata", f, "AAPL")
+    h = options.history_doc(doc)
+    assert h["quote_mode"] == "cached" and h["quote_stamp"]["received_at"] == UPDATED + 21 and h["quote_age_s"] == 21
 
 
 # ---------------------------------------------------------------- the refresh

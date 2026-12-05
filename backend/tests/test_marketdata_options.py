@@ -513,3 +513,29 @@ def test_options_lab_and_strikes_opt_in_and_carry_the_tag(monkeypatch):
     strikes = asyncio.run(OptionsAnalyzer(None, client).recommend_strikes_all("AAPL", consumer="strikes"))
     assert strikes["quote_source"]["source"] == "marketdata" and len(md.calls) == 1    # one cached credit for both
     assert client.kw[-1] == {"mode": "spread", "source": "marketdata", "consumer": "strikes"}
+
+
+# ---------------------------------------------------------------- age against the receipt time (2026-12-05)
+
+def test_the_chain_age_is_measured_when_the_answer_arrives_not_when_the_call_started():
+    upd = int(datetime(2026, 12, 2, 14, 0, tzinfo=cal.ET).timestamp())     # in session
+    t = [upd - 30.0]                                  # the call starts 30 s before the chain's stamp
+
+    class Slow(MD):
+        def __call__(self, url, params, timeout):
+            t[0] += 700.0                             # ... and the answer arrives 670 s after it
+            st, h, body = super().__call__(url, params, timeout)
+            if isinstance(body, dict) and isinstance(body.get("updated"), list):
+                body = {**body, "updated": [upd] * len(body["updated"])}
+            return st, h, body
+    f = mdo.OnDemandFeed(TOKEN, fetch=Slow(), store=Store(), clock=lambda: t[0])
+    res = f.chain("AAPL", "spread", "options_lab", yahoo)
+    # Against the call's start the age was max(0, -30) = 0 and the chain passed; at receipt it is 670 s: stale.
+    assert res["quote_source"]["source"] == "yahoo" and res["quote_source"]["fallback_reason"] == "stale"
+    t[0] = upd - 30.0
+    f = mdo.OnDemandFeed(TOKEN, fetch=Slow(), store=Store(), clock=lambda: t[0], params={**MARKETDATA_ONDEMAND,
+                                                                                        "max_age_s": 900})
+    res = f.chain("AAPL", "spread", "options_lab", yahoo)
+    qs = res["quote_source"]
+    assert qs["source"] == "marketdata" and qs["quote_age_s"] == 670 and qs["delayed"] is True
+    assert qs["read_at"] == mdo._iso(upd + 670) and qs["as_of"] == mdo._iso(upd)

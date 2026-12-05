@@ -15,6 +15,7 @@ from radar.config import QUOTE_AGE_EDGES_S, SOURCE_STUDY
 from tests.radar.test_marketdata import MD, NOW, TOKEN, commit, state_doc
 from tests.radar.test_api_alerts import client_for  # noqa: F401 - fixture
 from tests.radar.test_options import Yahoo, call, result
+from tests.radar.test_fast_options import Moved
 
 UTC = timezone.utc
 TODAY = options.et_date(NOW)
@@ -160,7 +161,7 @@ def test_fast_refreshes_never_shadow(md_on, radar_store, monkeypatch):
         raise AssertionError("a fast refresh ran the source study")
     monkeypatch.setattr(shadow, "collect", boom)
     monkeypatch.setattr(options, "_get", boom)                 # and never reads Yahoo
-    res = options.refresh_fast(radar_store, clock=lambda: NOW + 120, md_fetch=MD())
+    res = options.refresh_fast(radar_store, clock=lambda: NOW + 120, md_fetch=Moved())
     assert res["status"] == "ok" and res["updated"] == 3
     doc = radar_store.get_option_feed()
     assert doc["source_study"]["pairs"] == 3                    # carried by the fast refresh's write
@@ -200,6 +201,25 @@ def test_quote_age_histogram_is_bounded_and_starts_over_each_day():
     assert tomorrow["full"]["n"] == 0 and tomorrow["fast"]["n"] == 1 and tomorrow["rows"] == {}
     assert tomorrow["day"] == (TODAY + timedelta(days=1)).isoformat()
     assert len(str(doc)) < 2000
+
+
+def test_quote_ages_count_stamps_ahead_and_one_or_many_updated_values_and_restart_an_old_basis():
+    old = {"day": TODAY.isoformat(), "edges": list(QUOTE_AGE_EDGES_S), "full": {"counts": [9] + [0] * 16, "n": 9}}
+    st = [{"ahead_s": 4.5, "updated_distinct": 1}, {"ahead_s": None, "updated_distinct": 6}, None,
+          {"ahead_s": 12.0, "updated_distinct": 1}]
+    doc = quote_ages.add(old, NOW, "full", [0, 30, None, 0], stamps=st)
+    assert doc["basis"] == "receipt" and doc["full"]["n"] == 3          # the old zeros (no basis) were dropped
+    b = doc["full"]
+    assert (b["ahead"], b["ahead_max_s"], b["one_stamp"], b["many_stamps"]) == (2, 12.0, 2, 1)
+    assert b["summary"]["ahead"] == 2 and b["summary"]["within_2s"] is False
+    assert quote_ages.add(doc, NOW, "full", [5])["full"]["n"] == 4       # same basis and day: carried
+
+
+def test_quote_ages_flag_a_day_where_every_age_is_within_2_seconds():
+    doc = quote_ages.add(None, NOW, "full", [0, 1, 2] * 4)
+    assert doc["full"]["summary"]["within_2s"] is True
+    assert quote_ages.add(None, NOW, "full", [0, 1])["full"]["summary"]["within_2s"] is False   # too few
+    assert quote_ages.add(None, NOW, "full", [0] * 11 + [3])["full"]["summary"]["within_2s"] is False
 
 
 def test_full_refresh_counts_marketdata_ages_and_rows_per_source(md_on, radar_store, monkeypatch):
@@ -294,7 +314,9 @@ def test_counts_splits_and_disagreements():
     assert a["sizes"]["mid_pct"]["n"] == 15                     # the different strike is not compared
     assert rep["by_tier"]["radar"]["pairs"] == 16 and rep["by_tier"]["mover"]["pairs"] == 0
     assert rep["by_time"]["first_30"]["pairs"] + rep["by_time"]["midday"]["pairs"] == 16
-    assert rep["ages"]["marketdata_s"]["median"] == 5 and rep["ages"]["yahoo_stock_quote_s"]["median"] == 20
+    # The synthetic pairs carry no quote_stamp: like those stored on 2026-12-04, they have no measured age.
+    assert rep["ages"]["marketdata_s"]["n"] == 0 and rep["ages"]["marketdata_s"]["not_measured"] == 16
+    assert rep["ages"]["yahoo_stock_quote_s"]["median"] == 20
     assert rep["enough"] is False and rep["conclusions"][0].startswith("Not enough data yet")
     txt = source_compare.text(rep)
     assert "too few for percentages" in txt and len(txt.splitlines()) <= 150
@@ -378,3 +400,64 @@ def test_radar_compare_is_a_fixed_deploy_request_and_unknown_ones_are_refused():
             r = subprocess.run(["bash", str(root / "scripts" / "deploy.sh")], env={**os.environ, "SSH_ORIGINAL_COMMAND": bad},
                                capture_output=True, text=True, timeout=30)
             assert r.returncode == 2 and "unknown request" in r.stderr
+
+
+# ---------------------------------------------------------------- measured ages, raw stamps, signed differences
+
+def stamp(at: datetime, age: float, *, distinct: int = 1, date_gap: float | None = 0.0) -> dict:
+    rx = at.timestamp() + 3
+    upd = int(rx - age)
+    return {"received_at": rx, "server_date": None if date_gap is None else int(upd + date_gap), "updated_min": upd,
+            "updated_max": upd, "updated_distinct": distinct, "contracts": 40, "age_s": int(max(0, age)),
+            "ahead_s": round(-age, 1) if age < -2 else None}
+
+
+def test_the_report_measures_ages_from_stamps_and_counts_old_pairs_apart():
+    shadows, history = synthetic(0, tickers=2, steps=8)
+    for i, p in enumerate(shadows[:10]):          # 10 new pairs with stamps, 6 old ones without
+        p["md"] = {**p["md"], "quote_stamp": stamp(p["as_of"], [40, 60, 90, -5, 30][i % 5],
+                                                     distinct=1 if i < 8 else 7)}
+    rep = source_compare.report(shadows, history)
+    m = rep["ages"]["marketdata_s"]
+    assert m["n"] == 10 and m["not_measured"] == 6
+    assert m["median"] == 40 and m["max"] == 90 and m["ahead"] == 2 and m["ahead_max_s"] == 5.0
+    assert (m["one_stamp"], m["many_stamps"]) == (8, 2) and m["within_2s"] is False
+    assert rep["ages"]["marketdata_date_minus_updated_s"]["median"] == 0
+    txt = source_compare.text(rep)
+    assert "measured on 10 of 16 pairs (6 stored before the measurement existed)" in txt
+    assert any("2 readings carried an `updated` later than our receipt" in c for c in rep["conclusions"])
+
+
+def test_old_pairs_only_say_not_measured_and_a_serve_time_stamp_is_called_out():
+    shadows, history = synthetic(0, tickers=2, steps=8)
+    rep = source_compare.report(shadows, history)
+    assert any("none of the 16 pairs has a measured MarketData age" in c for c in rep["conclusions"])
+    assert not any("0 s old" in c for c in rep["conclusions"])
+    for p in shadows:                             # every stamp within a second of the read: a serve-time stamp
+        p["md"] = {**p["md"], "quote_stamp": stamp(p["as_of"], 0.4)}
+    rep = source_compare.report(shadows, history)
+    assert rep["ages"]["marketdata_s"]["within_2s"] is True
+    assert any("follows the request time" in c for c in rep["conclusions"])
+
+
+def test_signed_iv_and_mid_differences_are_marketdata_minus_yahoo():
+    shadows, history = synthetic(0, tickers=2, steps=8)
+    for i, p in enumerate(shadows):
+        y = p["yahoo"]
+        iv = y["sides"]["call"]["atm"]["iv_pct"]
+        # MarketData's IV 4 points above Yahoo's on 12 pairs, 2 below on 4; its mid 10% above on every pair.
+        p["md"] = copy.deepcopy(p["md"])
+        p["md"]["sides"]["call"]["atm"]["iv_pct"] = iv + (4.0 if i % 4 else -2.0)
+        p["md"]["sides"]["call"]["atm"]["mid"] = round(y["sides"]["call"]["atm"]["mid"] / 0.9, 6)
+    rep = source_compare.report(shadows, history)
+    g = rep["all"]["signed"]
+    assert g["iv_pts"]["n"] == 16 and g["iv_pts"]["median"] == 4.0 and g["iv_pts"]["p10"] == -2.0
+    assert g["iv_pts"]["positive_pct"] == 75.0 and g["iv_pts"]["zero_pct"] == 0
+    assert g["mid_pct"]["median"] == pytest.approx(10.0, abs=0.01) and g["mid_pct"]["positive_pct"] == 100.0
+    assert rep["all"]["sizes"]["iv_pts"]["median"] == 4.0          # the absolute size is unchanged
+    assert any("MarketData's IV is higher at the median" in c for c in rep["conclusions"])
+    txt = source_compare.text(rep)                 # 16 pairs: under the section minimum, counts only
+    assert "too few for percentages" in txt
+    shadows2 = [{**p, "ticker": p["ticker"] + "X"} for p in shadows]
+    txt = source_compare.text(source_compare.report(shadows + shadows2, history))
+    assert "MarketData - Yahoo median [p10, p90], share higher: IV 4 [-2, 4] pts, 75%" in txt

@@ -109,44 +109,64 @@ export function QuoteDelay({
   );
 }
 
+/** The tooltip of a cached MarketData read: what is known (the read time) and what is not (the quote time). */
+export const CACHED_NOTE =
+  "MarketData's cached quotes are stated by MarketData to be a few seconds to several minutes old; the exact quote time is not known, so none is shown.";
+
 /**
- * When the row's option quotes were current, as a clock time (it stays true while the page sits open between
- * polls, where "40 s ago" would drift). MarketData: the newest quote update in the chain (`as_of` minus
- * `quote_age_s`), to the second. Yahoo: only the time the radar read it; its quotes are about 15 minutes older
- * and it gives no per-quote time, so no more precision is claimed.
+ * When the row's option quotes were read or current, as a clock time (it stays true while the page sits open
+ * between polls, where "40 s ago" would drift).
+ * - MarketData, live read: "as of HH:MM:SS" = the chain's newest `updated` (`quote_stamp.updated_max`).
+ * - MarketData, cached read (and rows from before the mode was stored): "MarketData, read HH:MM:SS" = when the
+ *   answer arrived (`quote_stamp.received_at`, else `as_of`). A cached answer's `updated` may be the time it was
+ *   served rather than the quote's time (backend radar.marketdata_probe settles it), so no quote time is claimed.
+ * - Yahoo: "read HH:MM"; its quotes are about 15 minutes older and it gives no per-quote time.
  */
 export function QuoteAge({
   o,
 }: {
-  o: Pick<RadarOptionMetrics, 'as_of' | 'source' | 'quote_age_s'> | null | undefined;
+  o: Pick<RadarOptionMetrics, 'as_of' | 'source' | 'quote_age_s' | 'quote_mode' | 'quote_stamp'> | null | undefined;
 }) {
-  const read = toMs(o?.as_of);
-  if (!o || read === null) return null;
-  const sameDay = etParts(read).date === etParts(Date.now()).date;
-  if (o.source === 'marketdata' && o.quote_age_s !== null && o.quote_age_s !== undefined) {
-    const at = read - o.quote_age_s * 1000;
+  const asOf = toMs(o?.as_of);
+  if (!o || asOf === null) return null;
+  const cls = 'tabular-nums text-text-secondary/80 whitespace-nowrap cursor-help';
+  if (o.source === 'marketdata') {
+    const st = o.quote_stamp;
+    const read = st?.received_at ? st.received_at * 1000 : asOf;
+    const sameDay = etParts(read).date === etParts(Date.now()).date;
+    const fmt = (t: number) => (sameDay ? fmtEtSec(t) : fmtEtDay(t));
+    const cadence = 'Refreshed after each scan and about every 2 minutes between scans.';
+    if (o.quote_mode === 'live' && st?.updated_max) {
+      const at = st.updated_max * 1000;
+      return (
+        <span className={cls} title={`MarketData live read: quotes as of ${fmt(at)} (the newest quote time in the chain), received ${fmtEtSec(read)}. ${cadence}`}>
+          as of {fmt(at)}
+        </span>
+      );
+    }
     return (
-      <span
-        className="tabular-nums text-text-secondary/80 whitespace-nowrap cursor-help"
-        title={`MarketData quotes as of ${sameDay ? fmtEtSec(at) : fmtEtDay(at)} (the newest quote update in the chain), read ${fmtEtSec(read)}. Refreshed after each scan and about every 2 minutes between scans.`}
-      >
-        as of {sameDay ? fmtEtSec(at) : fmtEtDay(at)}
+      <span className={cls} title={`Read from MarketData's cache at ${fmt(read)}. ${CACHED_NOTE} ${cadence}`}>
+        MarketData, read {fmt(read)}
       </span>
     );
   }
+  const sameDay = etParts(asOf).date === etParts(Date.now()).date;
   return (
     <span
-      className="tabular-nums text-text-secondary/80 whitespace-nowrap cursor-help"
-      title={`Read from ${o.source === 'marketdata' ? 'MarketData' : 'Yahoo'} at ${sameDay ? fmtEt(read) : fmtEtDay(read)}.${o.source === 'marketdata' ? '' : ' Yahoo quotes run about 15 minutes behind that and Yahoo gives no per-quote time, so the quotes are from about 15 minutes earlier.'}`}
+      className={cls}
+      title={`Read from Yahoo at ${sameDay ? fmtEt(asOf) : fmtEtDay(asOf)}. Yahoo quotes run about 15 minutes behind that and Yahoo gives no per-quote time, so the quotes are from about 15 minutes earlier.`}
     >
-      read {sameDay ? fmtEt(read) : fmtEtDay(read)}
+      read {sameDay ? fmtEt(asOf) : fmtEtDay(asOf)}
     </span>
   );
 }
 
 /** Where the option quotes of `o` come from, for the details header. */
 function sourceLine(o: RadarOptionMetrics): string {
-  if (o.source === 'marketdata') return o.delayed ? 'Option quotes from MarketData (not current)' : 'Option quotes from MarketData (real-time)';
+  if (o.source === 'marketdata') {
+    if (o.delayed) return 'Option quotes from MarketData (not current)';
+    return o.quote_mode === 'live' ? 'Option quotes from MarketData (live read)' : "Option quotes from MarketData's cache (seconds to minutes old)";
+  }
   return 'Option quotes from Yahoo (delayed ~15 min)';
 }
 

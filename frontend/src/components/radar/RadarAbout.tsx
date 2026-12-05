@@ -136,8 +136,19 @@ function ageSummary(s: RadarQuoteAgeSummary, last: number): string | null {
   return `median ${q(s.median_le_s)}, 90% ${q(s.p90_le_s)}${max} (${plural(s.n, 'row')})`;
 }
 
-/** Today's age of the MarketData quotes: full refresh after each scan and fast refreshes apart, plus the share of
- * rows each source served (backend radar/quote_ages.py). */
+/** One kind's part of the quote-age line: the bucket summary, or a plain note when the ages say nothing. */
+function agePart(label: string, s: RadarQuoteAgeSummary, last: number): string | null {
+  const sum = ageSummary(s, last);
+  if (!sum) return null;
+  if (s.within_2s) {
+    return `${label} every reading within 2 s of its receipt (${plural(s.n, 'row')}): MarketData's stamp follows the read, not the quote, so this is not a freshness measure`;
+  }
+  return `${label} ${sum}`;
+}
+
+/** Today's age of the MarketData quotes, full refresh after each scan and fast refreshes apart (receipt time minus
+ * MarketData's `updated` stamp; backend radar/quote_ages.py), stamps ahead of our clock, one or many stamps per
+ * chain, and the share of rows each source served. */
 function quoteAgeRows(f: RadarOptionFeed): [string, string][] {
   const qa = f.quote_ages;
   if (!qa) return [];
@@ -147,12 +158,27 @@ function quoteAgeRows(f: RadarOptionFeed): [string, string][] {
   const md = qa.rows.marketdata ?? 0;
   const yh = qa.rows.yahoo ?? 0;
   const total = md + yh;
+  const rowsPart = total
+    ? `rows by source: MarketData ${Math.round((100 * md) / total)}%, Yahoo ${Math.round((100 * yh) / total)}% (Yahoo about 15 min behind)`
+    : null;
+  if (qa.basis !== 'receipt') {
+    // Before 2026-12-05 the age was the refresh's start minus `updated`, clamped at 0: always 0, not a measurement.
+    const parts = ['not measured yet (the old figure compared the stamp with the refresh start: always 0)', rowsPart];
+    return [[`MarketData quote age ${when}`, parts.filter(Boolean).join(' · ')]];
+  }
+  const s = [qa.full.summary, qa.fast.summary];
+  const ahead = s.reduce((n, x) => n + (x.ahead ?? 0), 0);
+  const one = s.reduce((n, x) => n + (x.one_stamp ?? 0), 0);
+  const many = s.reduce((n, x) => n + (x.many_stamps ?? 0), 0);
   const parts = [
-    ageSummary(qa.full.summary, last) ? `after each scan ${ageSummary(qa.full.summary, last)}` : null,
-    ageSummary(qa.fast.summary, last) ? `between scans ${ageSummary(qa.fast.summary, last)}` : null,
-    total ? `rows by source: MarketData ${Math.round((100 * md) / total)}%, Yahoo ${Math.round((100 * yh) / total)}% (Yahoo about 15 min behind)` : null,
+    'measured as receipt time minus MarketData\u2019s “updated” stamp',
+    agePart('after each scan', qa.full.summary, last),
+    agePart('between scans', qa.fast.summary, last),
+    ahead ? `${plural(ahead, 'stamp')} ahead of our clock (counted, age shown as 0)` : null,
+    one + many ? `one stamp per chain in ${fmtInt(one)} of ${fmtInt(one + many)} reads` : null,
+    rowsPart,
   ].filter(Boolean);
-  if (!parts.length) return [];
+  if (parts.length === 1) return [];
   return [[`MarketData quote age ${when}`, parts.join(' · ')]];
 }
 
@@ -180,7 +206,8 @@ function studyRows(st: RadarSourceStudy | null | undefined): [string, string][] 
 /** Why a fast refresh kept a row as it was (radar.options.refresh_fast), in plain words. */
 const KEPT_TEXT: Record<string, string> = {
   cache_miss: 'no newer cached quote',
-  not_newer: 'same quote as before',
+  not_newer: 'older copy than the row',
+  unchanged: 'same quotes as before',
   yahoo_row: 'on Yahoo this scan',
   no_row_today: 'not read yet today',
   empty: 'no quotes',

@@ -207,6 +207,24 @@ def no_yahoo_no_fmp(monkeypatch):
 _ARM: list = []
 
 
+class Moved(MD):
+    """MarketData whose cached copy moved since the full refresh: every bid / ask `cents` higher and every `updated`
+    `stamp_s` later (negative: an older snapshot)."""
+
+    def __init__(self, *a, cents: float = 0.05, stamp_s: int = 120, **k):
+        super().__init__(*a, **k)
+        self.cents, self.stamp_s = cents, stamp_s
+
+    def __call__(self, url: str, params: dict, timeout: float):
+        st, h, body = super().__call__(url, params, timeout)
+        if isinstance(body, dict) and isinstance(body.get("optionSymbol"), list):
+            body = copy.deepcopy(body)
+            for k in ("bid", "ask"):
+                body[k] = [None if v is None else round(v + self.cents, 2) for v in body[k]]
+            body["updated"] = [None if v is None else v + self.stamp_s for v in body["updated"]]
+        return st, h, body
+
+
 def fast(store, md: MD, at_: float = LATER) -> dict:
     for arm in _ARM:
         arm()
@@ -221,7 +239,7 @@ def test_fast_refresh_reads_radar_names_and_movers_from_the_cache_only(radar_sto
     full()
     before = radar_store.load_option_metrics()
     hist = len(radar_store.load_option_history())
-    md = MD()
+    md = Moved()
     res = fast(radar_store, md)
     assert res["status"] == "ok" and res["updated"] == 3 and res["kept"] == 0
     assert res["tickers"] == 3 and res["movers"] == 1
@@ -253,16 +271,35 @@ def test_a_cache_miss_keeps_the_row_and_spends_nothing(radar_store, full, no_yah
     assert feed["fast"]["last"]["credits_used"] == 0 and feed["fast"]["last"]["cache_misses"] == 3
 
 
-def test_a_quote_no_newer_than_the_row_is_kept(radar_store, full, no_yahoo_no_fmp):
+def test_an_unchanged_quote_is_kept_by_content_whatever_its_stamp(radar_store, full, no_yahoo_no_fmp):
     full()
     before = radar_store.load_option_metrics()
-    res = fast(radar_store, MD(), at_=NOW)                      # the same copy the full refresh stored
+    # The same quotes with a later `updated` (what a serve-time stamp would look like): nothing to write.
+    res = fast(radar_store, Moved(cents=0, stamp_s=120))
+    assert res["kept_reasons"] == {"unchanged": 3} and radar_store.load_option_metrics() == before
+    # Read again 2 minutes on with the same stamp too: still unchanged (the stamp alone decides nothing).
+    res = fast(radar_store, MD(), at_=LATER + 120)
+    assert res["kept_reasons"] == {"unchanged": 3} and radar_store.load_option_metrics() == before
+    # Every reading counts in the fast quote-age histogram, kept or not.
+    assert radar_store.get_option_feed()["quote_ages"]["fast"]["n"] == 6
+
+
+def test_an_older_snapshot_is_kept_as_not_newer(radar_store, full, no_yahoo_no_fmp):
+    full()
+    before = radar_store.load_option_metrics()
+    res = fast(radar_store, Moved(stamp_s=-60))                 # other quotes, but `updated` before the row's
     assert res["kept_reasons"] == {"not_newer": 3} and radar_store.load_option_metrics() == before
+
+
+def test_a_changed_quote_is_written_even_when_its_stamp_did_not_move(radar_store, full, no_yahoo_no_fmp):
+    full()
+    res = fast(radar_store, Moved(stamp_s=0))
+    assert res["updated"] == 3 and res["kept"] == 0
 
 
 def test_yahoo_rows_and_rows_of_another_day_are_left_alone(radar_store, full, no_yahoo_no_fmp):
     full(MD({"BBB": [500]}))                                    # BBB fell back to Yahoo
-    md = MD()
+    md = Moved()
     res = fast(radar_store, md)
     assert res["kept_reasons"] == {"yahoo_row": 1} and syms(md) == ["AAA", "MMM"]
     md = MD()
@@ -302,7 +339,7 @@ def test_context_and_earnings_are_carried_without_fmp(radar_store, full, no_yaho
            "earnings_time": "amc", "days_to_earnings": 6, "earnings_before_expiry": True,
            "last_earnings_date": "2026-10-30"}
     radar_store.put_option_metrics({"AAA": aaa}, datetime.fromtimestamp(NOW, timezone.utc))
-    fast(radar_store, MD())
+    fast(radar_store, Moved())
     new = radar_store.load_option_metrics(["AAA"])["AAA"]
     for k in options.CONTEXT_KEYS:
         assert new.get(k) == aaa.get(k), k
@@ -312,7 +349,7 @@ def test_context_and_earnings_are_carried_without_fmp(radar_store, full, no_yaho
 def test_the_feed_document_keeps_the_full_refresh_and_counts_the_fast_ones(radar_store, full, no_yahoo_no_fmp):
     full()
     full_doc = radar_store.get_option_feed()
-    fast(radar_store, MD())
+    fast(radar_store, Moved())
     doc = radar_store.get_option_feed()
     assert doc["last"] == full_doc["last"] and doc["day"]["by_source"] == full_doc["day"]["by_source"]
     assert doc["day"]["credits_used"] == full_doc["day"]["credits_used"] + 3
@@ -371,7 +408,7 @@ def test_the_fast_path_cannot_reach_the_engine_snapshot_events_or_scan_log(radar
     state, engine = radar_store.load_state(), radar_store.load_engine_doc()
     scans = scan_rows(radar_store)
     rec = Recorder(radar_store)
-    fast(rec, MD())
+    fast(rec, Moved())
     assert rec.used <= {"get_option_feed", "load_state", "load_option_metrics", "load_pack", "load_iv_histories",
                         "put_option_metrics", "put_option_feed"}
     assert radar_store.load_state() == state and radar_store.load_engine_doc() == engine
