@@ -140,11 +140,16 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   counted (`option_feed.day.stamp_ahead`, `last` / `fast.last`) and the age floored at 0.
 - **Documented** (marketdata.app chain docs, 2026-11-30): `updated` = "the date and time of this quote snapshot";
   cached mode "may be a few seconds to several minutes old ... freshness is not guaranteed".
-- **Unknown until the probe runs in session:** whether a cached answer's `updated` is the snapshot's time or the
-  time it was served. If it is a serve time: the "delayed" marker (`delayed_after_s` 300) and the 600 s guard
-  (`max_age_s`) can never trigger on cached reads and Scanner health shows "every reading within 2 s"; the fast
-  refresh still works (content decides `unchanged`; `not_newer` then never triggers). The page claims a quote time
-  only for live reads ("as of"); cached reads say "MarketData, read HH:MM:SS".
+- **Measured** (probe on the server, 2026-12-05, market closed, 8 tickers): `updated` is the snapshot's time, not
+  a serve time. Two cached reads ~10 s apart and a live read all returned Friday 16:00:00 ET; one value per
+  chain. So receipt minus `updated` is a real age, and the "delayed" marker (`delayed_after_s` 300) and the 600 s
+  guard (`max_age_s`) work on cached reads.
+- **`maxage` is not a quote-age limit:** `mode=cached&maxage=5min` answered 203 with quotes 14.8 hours old, so it
+  bounds how recently MarketData stored the copy, not how old the quotes are. The radar's own guard on
+  `updated` is what rejects old quotes.
+- **Unknown until the probe runs in session:** how old a cached snapshot is while the market trades, and how far
+  it sits from a live read. The page still claims a quote time only for live reads ("as of"); cached reads say
+  "MarketData, read HH:MM:SS".
 - **Probe:** `python -m radar.marketdata_probe [--tickers A,B] [--gap 10] [--json]` (deploy request `radar-probe`):
   per ticker two identical cached reads `--gap` s apart (a 204 is retried once without `maxage`) and one live read
   of ~4 at-the-money contracts; prints status, Date, receipt, `updated` min / max / distinct, the shift between the
@@ -173,13 +178,14 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
     30k a day, its own state in `marketdata_budget`). The cap went 90k -> 60k so 60k + 30k leaves 10k of the 100k for
     the owner. The radar does not read the backend's state: the account-wide Remaining header already counts it.
     Both containers share the server's one IPv4 address (no IPv6 in compose), so no 403.
-  - **Estimate:** measured 2026-12-04: 58 cached reads per full refresh (~8 radar names + 50 movers) = ~4.6k a
-    day. Mode "live" for everything would be ~400k a day: Trader (100k) only works with cached.
+  - **Measured 2026-12-04:** 58 cached reads per full refresh (~8 radar names + 50 movers) = ~4.6k a day; the
+    whole account used ~9.2k credits that day (full refreshes, fast refreshes from 10:27 ET, on-demand menus).
+    Mode "live" for everything would be ~400k a day: Trader (100k) only works with cached.
   - **Tagging:** every row has `source` / `delayed`; a source switch resets `iv_first`; `option_lag` pairs
     Yahoo rows only; the IV score notes when today's IV is MarketData against the Yahoo-captured `iv_daily`
     history (the radar never writes `iv_daily`). Greeks stay the radar's own Black-Scholes.
-  - **Unmeasured:** what `updated` means on a cached answer (§ MarketData's `updated` stamp), hence the real
-    freshness; tune `cached_maxage_min` and the floors only after the probe.
+  - **Unmeasured:** the age of cached snapshots in session (§ MarketData's `updated` stamp); tune
+    `cached_maxage_min` and the floors only after an in-session probe.
 - **Replay inputs:** a 5-minute CSV (`symbol,ts,open,high,low,close,volume`, `ts` = bar start in UTC epoch
   seconds, regular session only) and a daily CSV; `tools/replay_cli.py` shows the calls. Convert timestamps
   with an explicit seconds division: pandas' default resolution is not always nanoseconds.
