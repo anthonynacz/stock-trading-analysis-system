@@ -248,7 +248,7 @@ export default function TradingGuideTab() {
         <div className="space-y-3">
           <GuideCard title="1. Check Pipeline Status (Pre-Market)" accent="#58a6ff">
             <p className="text-sm text-text-secondary">
-              The pipeline finishes by ~10:30 ET. Open the Dashboard and hover the status pill (top right of the bar).
+              The first recommendations of the day run at 10:00 ET. Open the Dashboard and hover the status pill (top right of the bar).
               OK means database and scheduler are up; the tooltip shows when recommendations were last updated and
               when the last news scan ran. If it's stale, Refresh is tier-gated: Pro+ runs the intraday phases;
               Premium/Admin run the full pipeline.

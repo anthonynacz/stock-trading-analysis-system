@@ -36,7 +36,7 @@ const PHASES: { name: string; time: string; desc: string }[] = [
   },
   {
     name: 'News + Sentiment',
-    time: '06:30, 10:00, 16:45',
+    time: '06:30, 09:45, 16:45',
     desc: 'Fetches and categorizes news. Sentiment scored via FinBERT. Tracks per-ticker relevance via junction table.',
   },
   {
@@ -56,12 +56,12 @@ const PHASES: { name: string; time: string; desc: string }[] = [
   },
   {
     name: 'Recommendations',
-    time: '10:30, 16:30',
+    time: '10:00, 16:30',
     desc: 'Stacks all signals into conviction scores. Generates rationale, selects contracts, classifies action.',
   },
   {
     name: 'Industry Recs',
-    time: '11:15, 17:15',
+    time: '10:45, 17:15',
     desc: "Aggregates the day's recommendations into industry-level views.",
   },
   {
