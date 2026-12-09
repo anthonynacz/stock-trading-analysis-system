@@ -60,6 +60,19 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   in the running radar container, two cached reads and one small live read per ticker that show whether a cached
   answer's `updated` is the snapshot's time or the time it was served; tickers, times and numbers only, never the
   token; `backend/radar/CLAUDE.md`).
+- **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
+  - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
+    (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
+    It downloads FMP 1-minute history for the radar universe (about 17,300 requests at 3 a second: ~1 h 40 min),
+    then replays the engine on five grid offsets (minutes). It writes only its cache, `phase-study/` on the radar
+    backup volume. It is refused from 09:20 to 16:15 ET on trading days (production shares the FMP key and the
+    radar scans then), while it already runs, and without `FMP_API_KEY`; a run reaching 09:20 pauses itself.
+  - `radar-phase-report` changes nothing: the study's state, progress and last log lines, and once it has
+    finished, the pre-registered report (tickers and aggregates only, public log). Run it once in a while, not in
+    a loop.
+  - **A deploy that recreates the radar container stops a running study.** The cache survives on the volume:
+    status then says "interrupted", and `radar-phase-study` resumes (finished fetch windows and replayed offsets are
+    kept; the window in progress is fetched again).
 - **By hand on the server:** `scripts/deploy.sh [request]`.
 
 What `auto` rebuilds: `backend/` changes → `backend` and `radar` (one image); `frontend/` changes →

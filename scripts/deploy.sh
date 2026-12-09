@@ -2,7 +2,7 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|radar-compare|radar-probe]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
@@ -20,6 +20,11 @@
 #   radar-probe   writes nothing: in the running radar container, a few MarketData requests (under 200 credits)
 #             that show what the `updated` stamp of a cached answer means (python -m radar.marketdata_probe:
 #             tickers, times and numbers only, never the token)
+#   radar-phase-study   writes only its own cache (radar backup volume, phase-study/): starts the pre-registered
+#             phase study (backend/radar/docs/phase-study.md) DETACHED in the radar container: FMP 1-minute history
+#             at <= 3 requests/s, then the replays; refused from 09:20 to 16:15 ET on trading days; returns at once.
+#             Starting it again resumes (a deploy that recreates the container stops a running study)
+#   radar-phase-report   changes nothing: the study's status, then its report once it has finished
 #
 # The request is checked against that list and nothing else from the caller is ever executed.
 set -euo pipefail
@@ -27,9 +32,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | radar-compare | radar-probe) ;;
+    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, radar-compare or radar-probe)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
       exit 2
       ;;
   esac
@@ -55,6 +60,28 @@ main() {
     # Read-only like radar-compare (nothing written); spends a few MarketData credits (under 200).
     echo "radar: $(git log --oneline -1)"
     docker compose exec -T radar python -m radar.marketdata_probe || echo "radar: the MarketData probe failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = radar-phase-study ]; then
+    # Production stays untouched (python -m radar.tools.phase_study): no pull, no image change. The check prints why a start
+    # is refused (market hours, already running, no FMP key); the study itself runs detached without DATABASE_URL,
+    # single-threaded and niced, logging to its cache. This SSH session returns after one status print.
+    echo "radar: $(git log --oneline -1)"
+    if ! docker compose exec -T radar python -m radar.tools.phase_study preflight; then
+      exit 1
+    fi
+    docker compose exec -d -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 radar \
+      env -u DATABASE_URL python -m radar.tools.phase_study auto --log
+    sleep 20
+    docker compose exec -T radar python -m radar.tools.phase_study status --log-lines 6 || true
+    exit 0
+  fi
+
+  if [ "$want" = radar-phase-report ]; then
+    # Read-only: the phase study's status and, once it has finished, its report (tickers and aggregates only).
+    echo "radar: $(git log --oneline -1)"
+    docker compose exec -T radar python -m radar.tools.phase_study report || echo "radar: the phase study report failed" >&2
     exit 0
   fi
 

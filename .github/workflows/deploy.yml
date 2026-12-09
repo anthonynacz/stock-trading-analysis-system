@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       services:
-        description: What to rebuild (auto = what the new commits touched; status changes nothing; quant-backfill rebuilds nothing and fills the quant tables; quant-audit changes nothing and prints the bars audit and the scorecard; radar-compare changes nothing and prints the MarketData-vs-Yahoo option quote report; radar-probe writes nothing, spends under 200 MarketData credits and prints what the `updated` stamp of a cached answer means)
+        description: What to rebuild (auto = what the new commits touched; status changes nothing; quant-backfill rebuilds nothing and fills the quant tables; quant-audit changes nothing and prints the bars audit and the scorecard; radar-compare changes nothing and prints the MarketData-vs-Yahoo option quote report; radar-probe writes nothing, spends under 200 MarketData credits and prints what the `updated` stamp of a cached answer means; radar-phase-study starts the read-only phase study detached in the radar container, outside 09:20-16:15 ET; radar-phase-report prints its status and, when finished, its report)
         type: choice
         default: auto
-        options: [auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, radar-compare, radar-probe]
+        options: [auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, radar-compare, radar-probe, radar-phase-study, radar-phase-report]
 
 concurrency:
   group: deploy-production
