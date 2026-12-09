@@ -398,17 +398,19 @@ def start_scheduler() -> None:
     )
 
     # -- Market open ---------------------------------------------------------
+    # Recommendations run 30 minutes after the 09:30 open. They read the options snapshot and the news, and
+    # phases do not wait for each other, so both run first: options at 09:35, news at 09:45.
     scheduler.add_job(
         run_pipeline_phase, "cron", args=["options"],
         hour=9, minute=35, day_of_week=weekdays, id="open_options",
     )
     scheduler.add_job(
         run_pipeline_phase, "cron", args=["news"],
-        hour=10, minute=0, day_of_week=weekdays, id="open_news",
+        hour=9, minute=45, day_of_week=weekdays, id="open_news",
     )
     scheduler.add_job(
         run_pipeline_phase, "cron", args=["recommendations"],
-        hour=10, minute=30, day_of_week=weekdays, id="open_recommendations",
+        hour=10, minute=0, day_of_week=weekdays, id="open_recommendations",
     )
 
     # -- Intraday ------------------------------------------------------------
@@ -416,11 +418,11 @@ def start_scheduler() -> None:
         run_pipeline_phase, "cron", args=["ratings"],
         hour=11, minute=0, day_of_week=weekdays, id="intraday_ratings_midday",
     )
-    # Industries reads today's recommendations — run after the 10:30 rec
-    # generation has had time to finish.
+    # Industries reads today's recommendations — run 45 minutes after the
+    # 10:00 rec generation, so it has had time to finish.
     scheduler.add_job(
         run_pipeline_phase, "cron", args=["industries"],
-        hour=11, minute=15, day_of_week=weekdays, id="midday_industries",
+        hour=10, minute=45, day_of_week=weekdays, id="midday_industries",
     )
     scheduler.add_job(
         run_pipeline_phase, "cron", args=["ratings"],

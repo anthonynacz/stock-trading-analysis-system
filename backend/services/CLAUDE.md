@@ -2,6 +2,8 @@
 
 The daily workflow runs as a phased pipeline orchestrated by APScheduler in `scheduler.py`. All times US Eastern (intent; container is UTC — see `backend/CLAUDE.md`).
 
+**Market-open order** (phases do not wait for each other, so the clock keeps them apart): options 09:35, news 09:45, recommendations 10:00 (30 minutes after the open; the first recommendations of the day), industries 10:45. After the close: options 16:15, recommendations 16:30, news 16:45, industries 17:15. `tests/test_schedule_order.py` pins the order.
+
 ## Pipeline Phases
 
 0. **universe_discoverer.py** — Scans FMP market lists and news-trending tickers into `discovery_candidates` (`PENDING`). **Not scheduled and not a pipeline phase** (removed from `ALL_PHASES`, the cron and the presets on 2026-10-23); it runs only from `POST /api/universe/discover`, and approval is API-only (the Universe page was removed).
@@ -96,7 +98,7 @@ Reads the DTE-spread chain (`get_options_chain(ticker, mode="spread")`, shared c
 
 ## Industry (Sector-level) Recommendations
 
-Separate analyzer in `services/industry_analyzer.py` produces one BUY/HOLD/SELL recommendation per industry as its own unit — not an aggregation of ticker convictions. Runs as final pipeline phase `industries` after ticker-level `recommendations`; scheduled at 11:15 and 17:15 ET (45 min after each recommendations run) so the Dashboard sector cards stay fresh on cron-only days. UI: card grid on Dashboard + full detail view at `/industries` with 30d conviction sparkline.
+Separate analyzer in `services/industry_analyzer.py` produces one BUY/HOLD/SELL recommendation per industry as its own unit — not an aggregation of ticker convictions. Runs as final pipeline phase `industries` after ticker-level `recommendations`; scheduled at 10:45 and 17:15 ET (45 min after each recommendations run) so the Dashboard sector cards stay fresh on cron-only days. UI: card grid on Dashboard + full detail view at `/industries` with 30d conviction sparkline.
 
 - **Signals** (7): Breadth (% bullish members, % above 50d SMA), Cap-Weighted Conviction (large caps matter more), Sector ETF technicals (RSI-14 + 20d momentum of SOXX/XLF/XLE/XLV/XLK/ITA/XLU/XLC per `config.SECTOR_ETFS`), Aggregated News Sentiment (FinBERT avg across sector-relevant articles), Geopolitical Impact (via `utils/geopolitical.py` — sector map extended to 8 sectors), Catalyst Density (sector earnings in next 14d).
 - **Scoring**: composite clamped [-100, +100]. Same classification bands as ticker recs: ≥60 STRONG_BUY, ≥30 BUY, ≥-15 HOLD, ≥-30 SELL, ≤-31 STRONG_SELL.
