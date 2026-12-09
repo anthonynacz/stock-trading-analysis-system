@@ -40,11 +40,30 @@ Replays run the real engine (`radar.replay.run`) on FMP 1-minute history rebuilt
 | 2026-10-16 | Every entry traded as an at-the-money option | +$17 a contract at mid, -$170 after spread and commissions; only the spread (15% or less) and liquidity filters helped, by avoiding costs | verdict rules: spread and liquidity first |
 | 2026-10-16 | How stale are the 15-minute-delayed option quotes? | the option verdict differs from the one 15 minutes later 26% of the time | readings are logged in `radar_option_history` (`python -m radar.option_lag`) |
 | 2026-10-15 | 1-minute detection | 2-5 minutes earlier, more weak entries, differences inside grid-phase noise | not shipped |
+| 2026-12-09 | Scan every 2 minutes? Scratch study, Yahoo bars (39 sessions of 5-minute, 18 of 1-minute, one quiet regime, ~2.8 entries a day): the engine on 5 phase-shifted grids | only 40% of entries fire in all 5 offsets, 24% in one (those: prec30 12%, n=17); entering at the first offset that fires 47%, -9 bp; once 3 offsets agree 59.5%, +19.6 bp (n=42), ~1.3 min later. Small sample, many comparisons: exploratory | scan cadence stays 5 minutes; follow-up pre-registered (§ Phase study) |
 | 2026-11-11 | Multi-day setups, daily bars, 536 names, 156 sessions, next 5 sessions against SPY | down 8%+ over 5 days and above the 50-day average: +1.6%, right 54% (48% for any stock-day; halves +1.7% / +1.3%). Same drop below the average: +0.7%, 51%. Up 15%+ over 5 days: 0.0%, 45% | the Movers setups (`config.MOVERS`) |
 
 **What the radar is not built for** (2026-11-11, CRWV / NBIS / SNDK / AMD): gap-and-hold days in high-beta
 names on a strong market day. The thrust is measured against the market, so a +1.3% SPY morning leaves little;
 CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers view exists for these.
+
+## Phase study (read-only, 2026-12-09)
+
+- **What:** `python -m radar.tools.phase_study` re-runs the unchanged engine (`radar-sm-2`, notch 3) on five 5-minute
+  grids shifted by 0-4 minutes, built from FMP 1-minute history (60 scored + 20 seed sessions), and judges four
+  hypotheses against `docs/phase-study.md` (the pre-registration: rules, pass criteria, what is not tuned).
+- **Read-only:** no store, no database (started without `DATABASE_URL`), no snapshot, alerts or worker state; a test
+  enforces it. Cache: `RADAR_BACKUP_DIR/phase-study/` (radar backup volume; never `/app`; no `*.jsonl.gz` or
+  `*.tmp-hk` names there, which housekeeping owns). Disk ~2.5 MB a session of minutes, ~200 MB in all.
+- **Run it:** deploy request `radar-phase-study` (starts `auto` = fetch then run, detached, outside 09:20-16:15 ET;
+  start it again to resume), `radar-phase-report` (status, then the report). Stages also `status`, `clean`, `import`.
+- **Fetch:** ~17.3k requests (521 symbols x 33 windows of <= 3 calendar days + 105 daily batches) at 3 a second,
+  ~1 h 40 min; 20k budget per run; stops on 401-403, 20 rate limits in a row, or a window with > 2% failed symbols.
+- **Run:** ~0.75 s per session and offset here (60 sessions x 5: ~4-10 min); peak 190 MB (the 40-session history is
+  held as close and volume of the base sessions only; `prepare_day` is pinned to `replay._prepare` by a test).
+- **Validated** on the 2026-12-09 Yahoo set (`import`): every offset's card and the scratch numbers reproduced exactly.
+- **Unknown until it runs:** how far back FMP's 1-minute history goes (a window without SPY minutes ends the fetch;
+  status shows the first session) and whether 3 calendar days per request still holds.
 
 ## Movers view (display only)
 
