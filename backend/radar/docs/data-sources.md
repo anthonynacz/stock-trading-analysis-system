@@ -110,7 +110,9 @@ The endpoint is `https://query2.finance.yahoo.com/v8/finance/chart/{sym}?range=1
 - **Chart `meta` is a snapshot too:** regularMarketPrice, regularMarketVolume, regularMarketChangePercent, previousClose, chartPreviousClose, regularMarketDayHigh, regularMarketDayLow, fulldayPrice, exchangeTimezoneName, gmtoffset, currentTradingPeriod (pre/regular/post epochs), hasPrePostMarketData.
 - **History depth:**
   - 5m: 60 sessions (range=60d returned 2026-07-02 to 2026-09-25, 11,521 rows, 704 kB per symbol). `period1` older than 60 days gets 422.
-  - 1m: at most 8 days (422 otherwise).
+  - 1m: at most 8 days per request (422 otherwise), but `period1`/`period2` windows of 7 days reach back 30
+    days (2026-12-09: 4 windows x 542 symbols, all 200; a window starting earlier gets 422 "The
+    requested range must be within the last 30 days"), i.e. about 20 sessions of 1-minute history.
   - 15m: 60 sessions.
   - Daily: 1y takes 0.19 s per symbol.
 - **Spark endpoint** (`v7/finance/spark`): at most 20 symbols per request (400 above that) and close prices only. Not useful.

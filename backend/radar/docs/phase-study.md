@@ -129,3 +129,13 @@ change still needs the replay rule in `backend/radar/CLAUDE.md`); FAIL closes it
   independent trades either.
 - Bars are FMP 1-minute sums; the live scan builds today's bars from Yahoo by default (`FMP["bars_today"]`).
 - Outcomes ignore spreads, option prices and the minutes between a bar's end and a live scan's result (+50 s).
+
+## Amendments (2026-12-09, before any FMP data was fetched; implementation details, no rule changed)
+
+- A scored session is replayed only with at least 20 usable earlier sessions (its baselines); otherwise it is
+  dropped and listed, like a session without SPY coverage. Sessions FMP has no minutes for get no file.
+- Consensus entries/day = all consensus entries / scored sessions; prec30 and move30 count only entries with a
+  30-minute outcome.
+- Like the fetch, the replay step waits outside 09:20-16:15 ET on trading days (CPU and memory next to the live scans).
+- Validation (not FMP): imported into the tool, the 2026-12-09 Yahoo set reproduces the scratch study exactly
+  (every offset's replay card; consensus K=3 59.5%, +19.6 bp, n=42, 1.32 minutes later; single-offset 11.8%, n=17).
