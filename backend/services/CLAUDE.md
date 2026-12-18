@@ -133,6 +133,16 @@ Separate universe + separate signal stack in `services/multibagger_scanner.py`, 
 
 `services/outcome_tracker.py`, cron `outcome_scoring` at 18:00 ET weekdays. Marks every recommendation's spot forward return at **T+1/5/20 trading days** into `recommendation_outcomes` (one row per rec, `uq_outcome_rec`). `hit_*` is direction-adjusted (BUY family wants return > 0, SELL family < 0, HOLD keeps returns but no hit). Entry = the rec's captured `current_price`, falling back to last close ≤ rec date. Pending = last 180 days (`BACKFILL_DAYS`) without a matured row; one `get_daily_closes` yfinance fetch per ticker per run; recs older than 60 days with no data are force-matured. Aggregation lives in `GET /api/outcomes/summary` (overall / by-action / per-signal hit rates, sign-adjusted by signal points) and renders at `/performance`. Positions carry an optional `recommendation_id` FK (set by the "Open Position" deep-link) for realized-P&L attribution.
 
+**Signal report** (`services/signal_report.py`, read-only: SELECTs in a read-only session; deploy request
+`signal-report`, `docs/deploy.md`). What the Performance page does not measure: forward returns from
+`quant_daily_bars` minus SPY (second line: minus the sector ETF), each signal vs the other recs of the same date
+(moving-block bootstrap over dates), episodes (first day of a ticker's run) instead of repeated daily rows,
+dose-response of the news signals, and four pre-declared exploratory news-sentiment variants scored by IC.
+Entries: close of the rec date, and the next session's open (the tradable one). A rec row is deleted and
+re-inserted on every write, so its signals and `created_at` are those of the last write (mostly 16:30 ET, after
+the close). `python -m services.signal_report [--days 180] [--signals "A,B"] [--json]`; minimums, variants and
+the time limit are constants at the top of the module.
+
 ## Positions marks (`services/pnl.py`)
 
 `mark_option_positions` prices OPEN calls / puts for `/positions/refresh-all`, `/positions/{id}/refresh-price` and the 16:45 ET `pnl_snapshot`: the exact contract's MarketData mid (bid > 0, ask >= bid, spread <= 40% of mid), else its MarketData last trade, else Yahoo's last trade; it stores `price_source` / `price_basis` / `price_as_of`. The snapshot follows `config.PNL_SNAPSHOT_OPTION_MARK` (`"marketdata"` since 2026-12-04, `"yahoo"` = the old last-trade mark): the switch moved the P&L chart once, by the gap between last trade and mid of each open option.
