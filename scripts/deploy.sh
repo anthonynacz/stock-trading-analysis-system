@@ -189,6 +189,22 @@ main() {
     docker compose ps
     exit 1
   fi
+  # The API must also answer THROUGH the frontend: its nginx can keep proxying to a backend address
+  # that a rebuild has just replaced. One nginx restart cures that; if it does not, fail loudly.
+  for i in 1 2; do
+    code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://localhost:3000/api/radar/health || true)
+    if [ "$code" != 000 ] && [ "$code" -lt 500 ]; then break; fi
+    if [ "$i" = 1 ]; then
+      echo "deploy: the API does not answer through the frontend (HTTP $code); restarting the frontend's nginx"
+      docker compose restart frontend
+      sleep 5
+    fi
+  done
+  if [ "$code" = 000 ] || [ "$code" -ge 500 ]; then
+    echo "deploy: the API does not answer through the frontend (HTTP $code)" >&2
+    docker compose ps
+    exit 1
+  fi
   if [ "$gate" = yes ]; then
     # The gate must answer on the site's own name, over HTTPS, and ask for the password (401).
     local site
