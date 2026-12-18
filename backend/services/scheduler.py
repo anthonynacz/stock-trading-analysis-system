@@ -22,7 +22,7 @@ from services.options_analyzer import OptionsAnalyzer
 from services.recommendation_engine import RecommendationEngine
 from services.universe_discoverer import UniverseDiscoverer
 from services.watchlist_manager import WatchlistManager
-from utils.data_sources import DataSourceClient
+from utils.data_sources import DataSourceClient, mask_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +247,7 @@ async def run_pipeline_phase(phase: str) -> None:
 
     except Exception as exc:
         logger.exception("Pipeline phase '%s' failed", phase)
-        phase_error = f"{type(exc).__name__}: {exc}"
+        phase_error = mask_secrets(f"{type(exc).__name__}: {exc}")
         await session.rollback()
     finally:
         data_client.close()
@@ -343,7 +343,7 @@ async def run_tracked_pipeline(phases: list[str]) -> None:
                 # Log any failures but don't abort the whole pipeline
                 for phase, result in zip(batch, results):
                     if isinstance(result, Exception):
-                        logger.error("Parallel phase '%s' failed: %s", phase, result)
+                        logger.error("Parallel phase '%s' failed: %s", phase, mask_secrets(result))
                         if phase not in pipeline_run["completed"]:
                             pipeline_run["completed"].append(phase)
 
@@ -352,7 +352,7 @@ async def run_tracked_pipeline(phases: list[str]) -> None:
         pipeline_run["finished_at"] = datetime.now(tz=EASTERN).isoformat()
     except Exception as exc:
         pipeline_run["status"] = "failed"
-        pipeline_run["error"] = str(exc)
+        pipeline_run["error"] = mask_secrets(exc)
         pipeline_run["finished_at"] = datetime.now(tz=EASTERN).isoformat()
         logger.exception("Tracked pipeline failed")
 

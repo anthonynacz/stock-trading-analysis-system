@@ -53,7 +53,7 @@ from db.models import (
     Watchlist,
     WatchlistDailySnapshot,
 )
-from utils.data_sources import DataSourceClient
+from utils.data_sources import DataSourceClient, mask_secrets
 from utils.schemas import (
     CandidateApproveRequest,
     CatalystResponse,
@@ -616,7 +616,7 @@ async def _run_rotation_analysis_background(added_tickers: list[str]):
             except Exception as e:
                 logger.exception("Rotation analysis failed for %s", ticker)
                 _rotation_run_state["tickers"][ticker] = "error"
-                _rotation_run_state["errors"][ticker] = str(e)
+                _rotation_run_state["errors"][ticker] = mask_secrets(e)
     finally:
         client.close()
         _rotation_run_state["running"] = False
@@ -2462,7 +2462,7 @@ async def analyze_ticker(
     except Exception as e:
         logger.exception("Enrichment failed for %s", ticker)
         research.enrichment_status = "FAILED"
-        research.enrichment_error = str(e)[:500]
+        research.enrichment_error = mask_secrets(e)[:500]
         await db.commit()
         await db.refresh(research)
 

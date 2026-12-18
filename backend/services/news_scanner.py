@@ -403,25 +403,29 @@ class NewsScanner:
 
     @staticmethod
     def _parse_datetime(value) -> datetime | None:
-        """Best-effort parse of a datetime value from the data source."""
+        """Best-effort parse of a datetime value from the data source, always timezone-aware (UTC).
+
+        A string without an offset is read as UTC. FMP's US/Eastern `publishedDate` never reaches this as
+        such: `DataSourceClient._get_news_fmp` converts it to UTC first.
+        """
         if value is None:
             return None
         if isinstance(value, datetime):
-            return value
+            return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
         if isinstance(value, (int, float)):
             try:
                 return datetime.fromtimestamp(value, tz=timezone.utc)
-            except (OSError, ValueError):
+            except (OSError, ValueError, OverflowError):
                 return None
         if isinstance(value, str):
-            for fmt in (
-                "%Y-%m-%dT%H:%M:%SZ",
-                "%Y-%m-%dT%H:%M:%S%z",
-                "%Y-%m-%d %H:%M:%S",
-                "%Y-%m-%d",
-            ):
-                try:
-                    return datetime.strptime(value, fmt)
-                except ValueError:
-                    continue
+            text = value.strip()
+            if not text:
+                return None
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00") if text.endswith("Z") else text)
+            except ValueError:
+                return None
+            if parsed.tzinfo is None:
+                return parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
         return None

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import time
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
@@ -20,6 +21,46 @@ from config import settings
 from utils.iv_measure import pick_iv_expiries
 
 logger = logging.getLogger(__name__)
+# httpx logs every request URL at INFO; a URL may carry a key in its query string (the FMP fallback below).
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+_KEY_PARAM = re.compile(r"(?i)\b(apikey|api_key|token)=[^&\s'\"<>)]+")
+
+
+def mask_secrets(text: Any) -> str:
+    """`text` with every configured provider key, and any `apikey=` / `token=` query value, replaced by ***.
+    Use it on any exception text that is logged, stored or returned and may come from an HTTP call."""
+    out = str(text)
+    for key in (settings.FMP_API_KEY, settings.FINNHUB_API_KEY, settings.NEWSAPI_KEY):
+        if key:
+            out = out.replace(key, "***")
+    return _KEY_PARAM.sub(lambda m: f"{m.group(1)}=***", out)
+
+
+def _fmp_published_utc(value: Any) -> str:
+    """FMP's `publishedDate` as an ISO UTC string with Z. FMP sends US/Eastern wall time without an offset
+    ("2026-12-17 14:30:00" = 19:30 UTC); an explicit offset or Z is respected. '' when it cannot be read."""
+    from radar.context import et_to_utc   # the radar's FMP time rule, one definition
+
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    try:
+        at = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+    except ValueError:
+        at = None
+    if at is None or at.tzinfo is None:
+        at = et_to_utc(text)          # no offset: US/Eastern
+    else:
+        at = at.astimezone(timezone.utc)
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ") if at else ""
+
+
+class DataSourceError(Exception):
+    """A provider request failed. Its text names the provider, the path and the status or error type, and
+    never a URL or a key: httpx's own errors print the full URL, so they are replaced, not chained."""
+
 
 # ---------------------------------------------------------------------------
 # Cache TTLs (seconds)
@@ -102,35 +143,60 @@ class DataSourceClient:
     # ------------------------------------------------------------------
     # Internal HTTP helpers
     # ------------------------------------------------------------------
+    # Keys travel in request headers, never in the URL, so no URL in a log line or exception can carry one.
+    # FMP API versions ("/api/v3") that answered 401 to the header and 200 to the query parameter; shared by
+    # all clients of the process (a new client is built per pipeline phase).
+    _fmp_query_only: set[str] = set()
+
+    def _get_json(self, source: str, url: str, path: str, params: dict, headers: dict,
+                  *, retry_401: bool = False) -> Any:
+        """GET `url` and return its JSON, or raise DataSourceError (key-free text). With `retry_401`, a 401
+        returns None instead so the caller can try another way of sending the key."""
+        try:
+            resp = self._http.get(url, params=params, headers=headers)
+        except Exception as exc:  # noqa: BLE001 - httpx errors print the request URL
+            raise DataSourceError(
+                f"{source} {path}: {type(exc).__name__}: {mask_secrets(exc)[:200]}") from None
+        if resp.status_code == 401 and retry_401:
+            return None
+        if resp.status_code >= 400:
+            raise DataSourceError(f"{source} {path}: HTTP {resp.status_code}")
+        try:
+            return resp.json()
+        except Exception as exc:  # noqa: BLE001
+            raise DataSourceError(f"{source} {path}: invalid JSON ({type(exc).__name__})") from None
+
     def _fmp_get(self, path: str, params: dict | None = None) -> Any:
-        """GET from Financial Modeling Prep API."""
-        self._wait_for_rate_limit("fmp")
-        params = params or {}
-        params["apikey"] = settings.FMP_API_KEY
+        """GET from Financial Modeling Prep API. The key goes in the `apikey` header (as radar.fetch sends it).
+        Should an endpoint answer 401 to that, the request is repeated once with the key as a query parameter
+        (errors stay masked), and that API version then uses the query parameter directly."""
+        params = dict(params or {})
         url = f"https://financialmodelingprep.com{path}"
-        resp = self._http.get(url, params=params)
-        resp.raise_for_status()
-        return resp.json()
+        version = "/".join(path.split("/")[:3])
+        if version not in self._fmp_query_only:
+            self._wait_for_rate_limit("fmp")
+            data = self._get_json("FMP", url, path, params, {"apikey": settings.FMP_API_KEY}, retry_401=True)
+            if data is not None:
+                return data
+        self._wait_for_rate_limit("fmp")
+        data = self._get_json("FMP", url, path, {**params, "apikey": settings.FMP_API_KEY}, {})
+        if version not in self._fmp_query_only:
+            self._fmp_query_only.add(version)
+            logger.warning("FMP %s did not accept the key in a header; using the query parameter for it", version)
+        return data
 
     def _finnhub_get(self, path: str, params: dict | None = None) -> Any:
-        """GET from Finnhub API."""
+        """GET from Finnhub API (key in the `X-Finnhub-Token` header)."""
         self._wait_for_rate_limit("finnhub")
-        params = params or {}
-        params["token"] = settings.FINNHUB_API_KEY
         url = f"https://finnhub.io{path}"
-        resp = self._http.get(url, params=params)
-        resp.raise_for_status()
-        return resp.json()
+        return self._get_json("Finnhub", url, path, dict(params or {}),
+                              {"X-Finnhub-Token": settings.FINNHUB_API_KEY})
 
     def _newsapi_get(self, path: str, params: dict | None = None) -> Any:
-        """GET from NewsAPI."""
+        """GET from NewsAPI (key in the `X-Api-Key` header)."""
         self._wait_for_rate_limit("newsapi")
-        params = params or {}
-        params["apiKey"] = settings.NEWSAPI_KEY
         url = f"https://newsapi.org{path}"
-        resp = self._http.get(url, params=params)
-        resp.raise_for_status()
-        return resp.json()
+        return self._get_json("NewsAPI", url, path, dict(params or {}), {"X-Api-Key": settings.NEWSAPI_KEY})
 
     # ------------------------------------------------------------------
     # Public methods
@@ -922,7 +988,7 @@ class DataSourceClient:
                         "summary": item.get("text", ""),
                         "source": item.get("site", ""),
                         "url": item.get("url", ""),
-                        "published_at": item.get("publishedDate", ""),
+                        "published_at": _fmp_published_utc(item.get("publishedDate")),
                         "category": "company",
                         "related_tickers": [item.get("symbol", ticker)],
                     }
