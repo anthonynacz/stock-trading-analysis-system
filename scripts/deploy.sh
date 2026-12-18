@@ -202,7 +202,12 @@ main() {
 
   if [ "${#services[@]}" -gt 0 ]; then
     echo "deploy: rebuilding ${services[*]}"
-    docker compose up -d --build "${services[@]}"
+    # A frontend-only rebuild must not touch the backend. The frontend depends on it, so a plain
+    # `up --build frontend` rebuilds the backend image too, and its build context (bind-mounted, so it
+    # changes while the container runs) yields a new image: the backend restarted mid-run on 2026-12-18.
+    local -a deps=()
+    if [ "${services[*]}" = frontend ]; then deps=(--no-deps); fi
+    docker compose up -d --build "${deps[@]}" "${services[@]}"
   fi
   if [ "$gate" = yes ]; then
     echo "deploy: restarting the password gate"

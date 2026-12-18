@@ -177,6 +177,9 @@ answers. Hex passwords are URL-safe, which the `DATABASE_URL` built in `docker-c
   to the address the old backend container had (2026-12-18). Its `/api` location now looks `backend` up on each
   request, and the deploy checks `http://localhost:3000/api/radar/health` and restarts the frontend once if the
   API does not answer through it. By hand: `docker compose restart frontend`.
+- **A frontend-only deploy restarted the backend** (2026-12-18): the frontend depends on the backend, so
+  `up --build frontend` rebuilt the backend image as well. The script now passes `--no-deps` when only the
+  frontend is rebuilt. By hand, use `docker compose up -d --build --no-deps frontend`.
 
 - **"untracked working tree files would be overwritten":** a stray file sits where a new tracked file
   should go (typically an empty stub left by `docker compose run -v <file>:/app/...`). Delete it on the
