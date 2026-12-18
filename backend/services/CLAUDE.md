@@ -143,6 +143,28 @@ re-inserted on every write, so its signals and `created_at` are those of the las
 the close). `python -m services.signal_report [--days 180] [--signals "A,B"] [--json]`; minimums, variants and
 the time limit are constants at the top of the module.
 
+**Measured 2026-12-18** (10,581 recs, 2026-06-22..12-17, 166 tickers, returns minus SPY, against the other recs of
+the same day, episodes): "Positive News Sentiment" (1,369 episodes) -4 bp at T+1, -31 at T+5, -46 at T+20
+[-152, -3]; "Negative News Sentiment" (450 episodes) intervals all include 0; no dose-response (stronger
+sentiment or more articles does not mean a larger move). The 48-hour sentiment average itself has an information
+coefficient of +0.016 / -0.004 / -0.020 at T+1 / T+5 / T+20, and the three alternative averages (relevance >= 0.7,
+relevance x 12-hour decay, distinct stories) are no better. So the news sentiment signals add nothing as built, and
+re-weighting the average does not fix it. One period, the 16:30 run's signals only. The same table shows the
+trend signals pointing the wrong way in this period ("Strong 5d Momentum" -83 bp at T+5 against same-day names,
+"Above 50d SMA" -75): not yet examined.
+
+**News event study** (`services/news_event_study.py`, offline; no result yet). Tests the follow-up to the measurement
+above: a small LLM (`MODEL`, Haiku tier) labels each stored article-ticker pair (relevance >= 0.7, one per content hash
+and ticker) with fixed enumerations (event type, subject, direction, materiality, novelty, confidence), and the
+labels are scored with `signal_report`'s machinery. The rules, hypotheses and pass criteria are pre-registered in
+`docs/news-event-study.md`; anything changed there or in the prompt after labels exist is a new version, reported apart.
+- **Read-only:** DB access only through `signal_report.make_engine` (SELECT guard); labels, manifest and state go to
+  `RADAR_BACKUP_DIR/news-event-study/` (the backend mounts the radar backup volume). Never the live pipeline.
+- **Spend gate:** `APPROVED_MAX_DOLLARS` ships at 0, so `classify` refuses; the owner raises it in a commit after reading
+  `plan`. Hard caps (`MAX_*`) count the API's own usage across resumes. Prices are an assumption in a constant: verify.
+- **Run:** deploy requests `news-event-plan`, `news-event-study` (detached, resumable, single flight), `news-event-report`
+  (`docs/deploy.md`). Prompt text is untrusted data (escaped, delimited; parser accepts only the enumerations).
+
 ## Positions marks (`services/pnl.py`)
 
 `mark_option_positions` prices OPEN calls / puts for `/positions/refresh-all`, `/positions/{id}/refresh-price` and the 16:45 ET `pnl_snapshot`: the exact contract's MarketData mid (bid > 0, ask >= bid, spread <= 40% of mid), else its MarketData last trade, else Yahoo's last trade; it stores `price_source` / `price_basis` / `price_as_of`. The snapshot follows `config.PNL_SNAPSHOT_OPTION_MARK` (`"marketdata"` since 2026-12-04, `"yahoo"` = the old last-trade mark): the switch moved the P&L chart once, by the gap between last trade and mid of each open option.
