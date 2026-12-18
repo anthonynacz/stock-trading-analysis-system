@@ -60,6 +60,11 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   in the running radar container, two cached reads and one small live read per ticker that show whether a cached
   answer's `updated` is the snapshot's time or the time it was served; tickers, times and numbers only, never the
   token; `backend/radar/CLAUDE.md`).
+- **`signal-report`** changes nothing: `python -m services.signal_report` in the running backend container (SELECTs
+  only in a read-only session, 60 s statement timeout, niced, stops itself at 10 min). It prints whether the
+  recommendation signals, news sentiment first, beat the other names of the same day on SPY-adjusted forward
+  returns, plus the exploratory sentiment variants; signal names, tickers and aggregates only (public log).
+  `backend/services/CLAUDE.md` § Outcome Scoring.
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
