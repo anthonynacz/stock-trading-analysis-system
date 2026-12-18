@@ -70,7 +70,7 @@ whole site. It runs only where `.env` has `COMPOSE_PROFILES=gate` (the server); 
 docker compose ps                       # Check container status
 docker compose logs --tail=200 -f       # All logs, follow
 docker compose logs --tail=200 -f backend
-docker compose up -d --build frontend   # Frontend-only rebuild
+docker compose up -d --build --no-deps frontend   # Frontend-only rebuild (--no-deps: leave the backend alone)
 ```
 
 ### Single-replica constraint
