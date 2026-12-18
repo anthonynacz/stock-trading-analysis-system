@@ -143,6 +143,16 @@ re-inserted on every write, so its signals and `created_at` are those of the las
 the close). `python -m services.signal_report [--days 180] [--signals "A,B"] [--json]`; minimums, variants and
 the time limit are constants at the top of the module.
 
+**Measured 2026-12-18** (10,581 recs, 2026-06-22..12-17, 166 tickers, returns minus SPY, against the other recs of
+the same day, episodes): "Positive News Sentiment" (1,369 episodes) -4 bp at T+1, -31 at T+5, -46 at T+20
+[-152, -3]; "Negative News Sentiment" (450 episodes) intervals all include 0; no dose-response (stronger
+sentiment or more articles does not mean a larger move). The 48-hour sentiment average itself has an information
+coefficient of +0.016 / -0.004 / -0.020 at T+1 / T+5 / T+20, and the three alternative averages (relevance >= 0.7,
+relevance x 12-hour decay, distinct stories) are no better. So the news sentiment signals add nothing as built, and
+re-weighting the average does not fix it. One period, the 16:30 run's signals only. The same table shows the
+trend signals pointing the wrong way in this period ("Strong 5d Momentum" -83 bp at T+5 against same-day names,
+"Above 50d SMA" -75): not yet examined.
+
 ## Positions marks (`services/pnl.py`)
 
 `mark_option_positions` prices OPEN calls / puts for `/positions/refresh-all`, `/positions/{id}/refresh-price` and the 16:45 ET `pnl_snapshot`: the exact contract's MarketData mid (bid > 0, ask >= bid, spread <= 40% of mid), else its MarketData last trade, else Yahoo's last trade; it stores `price_source` / `price_basis` / `price_as_of`. The snapshot follows `config.PNL_SNAPSHOT_OPTION_MARK` (`"marketdata"` since 2026-12-04, `"yahoo"` = the old last-trade mark): the switch moved the P&L chart once, by the gap between last trade and mid of each open option.
