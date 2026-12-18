@@ -65,6 +65,25 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   recommendation signals, news sentiment first, beat the other names of the same day on SPY-adjusted forward
   returns, plus the exploratory sentiment variants; signal names, tickers and aggregates only (public log).
   `backend/services/CLAUDE.md` § Outcome Scoring.
+- **The news event study** (`docs/news-event-study.md`, the pre-registration; read-only for production, writes only
+  `news-event-study/` on the radar backup volume, which the backend mounts too):
+  - `news-event-plan` changes nothing and calls no model: `python -m services.news_event_study plan` in the
+    running backend container. Prints the article-ticker pairs after the filters and de-duplication, the token
+    and cost estimate with the prices assumed (verify them on the provider's pricing page), the caps, whether
+    `ANTHROPIC_API_KEY` is present (yes / no) and whether a start would be refused. Counts only, public log.
+  - **Spend needs approval in code:** `APPROVED_MAX_DOLLARS` in `backend/services/news_event_study.py` ships at 0,
+    so nothing can be spent. After reading the plan, the owner sets it (at most `MAX_DOLLARS`) to at least the
+    upper estimate the plan prints, in a commit; pushing it rebuilds the backend like any backend change.
+  - `news-event-study` runs the preflight (refused without the key, while a run is going, without approval or
+    beyond the caps), then starts `classify` **detached** in the backend container (`docker compose exec -d`,
+    `nice -n 19`, one request at a time, at most 40 a minute, paused on weekdays 09:30-10:50 and 16:10-17:25 ET
+    while the pipeline phases run) and returns after one status print. Spend is counted from the API's usage
+    numbers across resumes and stops at the cap.
+  - `news-event-report` changes nothing: status, then once classification has finished the pre-registered
+    verdicts (aggregates only, never article text).
+  - **A deploy that recreates the backend container stops a running classification.** The labels survive on the
+    volume (one line per article-ticker pair, written as each request returns): status says "interrupted", and
+    `news-event-study` resumes without resending anything already labelled.
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.

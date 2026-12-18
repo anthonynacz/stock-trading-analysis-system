@@ -2,7 +2,7 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|signal-report|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
@@ -18,6 +18,13 @@
 #   signal-report   changes nothing: in the running backend container, print whether the recommendation signals
 #             (news sentiment first) beat the same-day baseline on SPY-adjusted forward returns (python -m
 #             services.signal_report: SELECTs only, read-only session, niced; ~1-2 min; hard limit 10 min)
+#   news-event-plan   changes nothing, calls no model: in the running backend container, the news event study's plan
+#             (docs/news-event-study.md): article-ticker pairs, token and cost estimate, budget, key present yes / no
+#   news-event-study   spends LLM credits within the approved cap (APPROVED_MAX_DOLLARS in services/news_event_study.py):
+#             starts its classify stage DETACHED in the backend container (niced, single flight, labels to the radar
+#             backup volume only, never the database) and returns at once with a status line; refused without the key,
+#             while it runs, or beyond the budget. Starting it again resumes (a deploy that recreates the container stops it)
+#   news-event-report   changes nothing: the study's status, then its pre-registered report once classification finished
 #   radar-compare   changes nothing: in the running radar container, print the MarketData-vs-Yahoo option quote
 #             report (python -m radar.source_compare: tickers and aggregate numbers only; backend/radar/CLAUDE.md)
 #   radar-probe   writes nothing: in the running radar container, a few MarketData requests (under 200 credits)
@@ -35,9 +42,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | signal-report | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
+    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, signal-report, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
       exit 2
       ;;
   esac
@@ -58,6 +65,37 @@ main() {
     echo "signals: $(git log --oneline -1)"
     docker compose exec -T backend timeout 660 nice -n 10 python -m services.signal_report \
       || echo "signals: the signal report failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = news-event-plan ]; then
+    # Read-only like signal-report: SELECTs in a read-only session, no model call; counts and estimates only.
+    echo "news: $(git log --oneline -1)"
+    docker compose exec -T backend timeout 660 nice -n 10 python -m services.news_event_study plan \
+      || echo "news: the news event plan failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = news-event-study ]; then
+    # Spends LLM credits, only within the cap approved in code. The preflight prints why a start is refused (no key,
+    # already running, not approved, over budget); the classify stage then runs detached, niced, single-threaded,
+    # one request at a time, logging to its cache. This SSH session returns after one status print.
+    echo "news: $(git log --oneline -1)"
+    if ! docker compose exec -T backend python -m services.news_event_study preflight; then
+      exit 1
+    fi
+    docker compose exec -d -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 backend \
+      nice -n 19 python -m services.news_event_study classify --log
+    sleep 15
+    docker compose exec -T backend python -m services.news_event_study status --log-lines 6 || true
+    exit 0
+  fi
+
+  if [ "$want" = news-event-report ]; then
+    # Read-only: the study's status and, once classification has finished, its report (aggregates only, no text).
+    echo "news: $(git log --oneline -1)"
+    docker compose exec -T backend timeout 660 nice -n 10 python -m services.news_event_study report \
+      || echo "news: the news event report failed" >&2
     exit 0
   fi
 
