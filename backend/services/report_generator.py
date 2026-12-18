@@ -42,6 +42,7 @@ from db.models import (
     Watchlist,
     WatchlistDailySnapshot,
 )
+from db.news_sets import legacy_news
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +225,7 @@ async def _gather_data(report_date: date, session: AsyncSession) -> dict:
         .where(
             MarketNews.published_at >= news_start,
             MarketNews.published_at < news_end,
+            legacy_news(),
         )
         .options(selectinload(MarketNews.ticker_relevances))
         .order_by(MarketNews.published_at.desc())

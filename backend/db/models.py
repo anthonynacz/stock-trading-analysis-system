@@ -450,6 +450,8 @@ class MarketNews(Base):
         Index("ix_news_ticker", "ticker"),
         Index("ix_news_published", "published_at"),
         Index("ix_news_content_hash", "content_hash"),
+        # Extras by kind and date for the studies; its leading column also serves the legacy filter.
+        Index("ix_news_extra_kind_published", "is_extra", "kind", "published_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -468,6 +470,13 @@ class MarketNews(Base):
     # the same hash and reuse its sentiment_score. Catches wire-story reprints
     # and verbatim aggregations that defeat source_url dedup.
     content_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    # Where the row came from (migration f2b8c4d6a913). provider: finnhub / fmp / newsapi; NULL = stored
+    # before the column existed and not knowable. kind: news / press_release / filing. is_extra: stored by
+    # the store-only extras step (services/news_extras.py) for offline studies. Every live reader and the
+    # two studies see only is_extra = false, through db.news_sets.legacy_news().
+    provider: Mapped[Optional[str]] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="news", server_default="news")
+    is_extra: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
     ticker_relevances: Mapped[list["NewsTickerRelevance"]] = relationship(
         back_populates="news", cascade="all, delete-orphan"

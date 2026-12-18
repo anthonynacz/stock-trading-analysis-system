@@ -23,6 +23,7 @@ from db.models import (
     Recommendation,
     Watchlist,
 )
+from db.news_sets import legacy_news
 from services.intraday_news import filter_material_news
 
 # Must match the prefix written by intraday_news.run_intraday_news_scan.
@@ -128,6 +129,7 @@ async def get_breaking_news(
         .where(
             NewsTickerRelevance.ticker.in_(scope),
             MarketNews.published_at >= cutoff,
+            legacy_news(),
         )
         .options(selectinload(MarketNews.ticker_relevances))
         .order_by(MarketNews.published_at.desc())
