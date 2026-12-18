@@ -148,3 +148,13 @@ next; its labels could then carry the outcome. Mitigations, all fixed now:
 - The labels come from one model at one prompt version; a different model may label differently.
 - Returns ignore costs and options; the ticker-days are the engine's recs (a selected universe), not the market.
 - Recs are stored per last write (mostly 16:30 ET); later news on the same day is outside the window by design.
+
+## Amendments
+
+- **2026-12-18, before any label exists and before any model run or data was seen:** the news phase now also
+  stores FMP stock news, company press releases and SEC filings (8-K, 6-K and amendments) for the watchlist, with
+  `market_news.is_extra = true` (`services/news_extras.py`). The engine never sees these rows, so they are
+  **excluded from the pre-registered sample**: the study reads only `is_extra = false` (`db.news_sets.legacy_news`),
+  the set the engine's news signals were built from. Extras may be reported only in a clearly separate
+  **exploratory** section, once enough history has accumulated, never as or within a verdict. Nothing else changes:
+  hypotheses, taxonomy, weights, filters, windows and pass criteria are as written above.

@@ -153,6 +153,7 @@ async def run_pipeline_phase(phase: str) -> None:
     logger.info("Starting pipeline phase: %s", phase)
     run_id = await record_run_start(phase=phase, user_id=None)
     phase_error: str | None = None
+    phase_meta: dict = {}
     session = async_session()
     data_client = DataSourceClient()
     try:
@@ -210,6 +211,10 @@ async def run_pipeline_phase(phase: str) -> None:
                 "News scan complete: %d new items, scored against %d tickers",
                 len(new_items), len(ticker_company_map),
             )
+            # Store-only extras (FMP news, press releases, filings) for offline studies; never fails the phase.
+            extras = await _run_news_extras(active_tickers, ticker_company_map, data_client)
+            if extras is not None:
+                phase_meta["news_extras"] = extras
 
         elif phase == "options":
             active = await watchlist_mgr.get_active_watchlist()
@@ -256,7 +261,27 @@ async def run_pipeline_phase(phase: str) -> None:
             run_id,
             status=STATUS_FAILED if phase_error else STATUS_SUCCESS,
             error_message=phase_error,
+            meta=phase_meta or None,
         )
+
+
+async def _run_news_extras(tickers: list[str], ticker_company_map: dict[str, str | None],
+                           data_client: DataSourceClient) -> dict | None:
+    """services/news_extras.store_extras in its own session. Fail soft: an error is logged and returned as
+    meta, never raised into the news phase. None when the step is off (no FMP key, disabled)."""
+    try:
+        from services.news_extras import store_extras
+        async with async_session() as xs:
+            return await store_extras(
+                xs, tickers, ticker_company_map,
+                limiter=lambda: data_client._wait_for_rate_limit("fmp"),
+            )
+    except Exception as exc:  # noqa: BLE001
+        from radar.context import _mask
+        from config import settings
+        msg = f"{type(exc).__name__}: {_mask(exc, settings.FMP_API_KEY)}"[:200]
+        logger.warning("News extras failed (the news phase is unaffected): %s", msg)
+        return {"error": msg}
 
 
 # ---------------------------------------------------------------------------

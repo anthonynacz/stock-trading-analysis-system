@@ -30,6 +30,7 @@ from db.models import (
     Recommendation,
     Watchlist,
 )
+from db.news_sets import legacy_news
 from utils.data_sources import DataSourceClient
 from utils.geopolitical import detect_and_score
 
@@ -102,7 +103,7 @@ class IndustryAnalyzer:
         # Load today's news (48h) once — same list is filtered per sector
         cutoff = datetime.now(tz=timezone.utc) - timedelta(hours=48)
         news_q = await self._session.execute(
-            select(MarketNews).where(MarketNews.published_at >= cutoff)
+            select(MarketNews).where(MarketNews.published_at >= cutoff, legacy_news())
         )
         all_news = list(news_q.scalars().all())
 

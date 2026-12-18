@@ -512,11 +512,13 @@ def _link_rows(conn, lo: datetime, hi: datetime, min_rel: float | None = None):
     """Streams (ticker, relevance, news_id, content_hash, published, detected, headline, summary, source) in
     published_at windows of NEWS_CHUNK_DAYS (the signal report's chunking)."""
     from db.models import MarketNews, NewsTickerRelevance
+    from db.news_sets import legacy_news
     N, NR = MarketNews.__table__, NewsTickerRelevance.__table__
     q = (select(NR.c.ticker, NR.c.relevance_score, N.c.id, N.c.content_hash, N.c.published_at, N.c.detected_at,
                 N.c.headline, N.c.summary, N.c.source)
          .select_from(N.join(NR, NR.c.news_id == N.c.id))
-         .where(N.c.published_at >= bindparam("lo"), N.c.published_at < bindparam("hi")))
+         .where(N.c.published_at >= bindparam("lo"), N.c.published_at < bindparam("hi"),
+                legacy_news(N)))   # the pre-registered sample: the engine's view (docs/news-event-study.md § Amendments)
     if min_rel is not None:
         q = q.where(NR.c.relevance_score >= min_rel)
     a = lo

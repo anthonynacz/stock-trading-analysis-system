@@ -53,6 +53,7 @@ from db.models import (
     Watchlist,
     WatchlistDailySnapshot,
 )
+from db.news_sets import legacy_news
 from utils.data_sources import DataSourceClient
 from utils.schemas import (
     CandidateApproveRequest,
@@ -1228,6 +1229,7 @@ async def get_news(
             if ticker:
                 stmt = stmt.where(MarketNews.ticker == ticker.upper())
 
+    stmt = stmt.where(legacy_news())
     if category:
         stmt = stmt.where(MarketNews.category == category.upper())
     if impact_level:
@@ -1876,6 +1878,7 @@ async def get_ticker_trends(
             NewsTickerRelevance.ticker == t,
             NewsTickerRelevance.relevance_score >= 0.3,
             MarketNews.published_at >= start_date,
+            legacy_news(),
         )
         .group_by(news_date)
     )

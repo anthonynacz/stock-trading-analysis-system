@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import MIN_AVG_VOLUME, MIN_MARKET_CAP
 from db.models import DiscoveryCandidate, MarketNews, NewsTickerRelevance, UniverseStock
+from db.news_sets import legacy_news
 from utils.data_sources import DataSourceClient
 
 logger = logging.getLogger(__name__)
@@ -241,7 +242,8 @@ class UniverseDiscoverer:
                     NewsTickerRelevance.ticker,
                     sa_func.count(sa_func.distinct(NewsTickerRelevance.news_id)).label("article_count"),
                 )
-                .where(NewsTickerRelevance.relevance_score >= 0.5)
+                .join(MarketNews, MarketNews.id == NewsTickerRelevance.news_id)
+                .where(NewsTickerRelevance.relevance_score >= 0.5, legacy_news())
                 .group_by(NewsTickerRelevance.ticker)
                 .having(sa_func.count(sa_func.distinct(NewsTickerRelevance.news_id)) >= 3)
             )
@@ -269,6 +271,7 @@ class UniverseDiscoverer:
                 select(MarketNews.id, MarketNews.headline).where(
                     MarketNews.published_at >= cutoff,
                     MarketNews.headline.isnot(None),
+                    legacy_news(),
                 )
             )
             rows = result.all()

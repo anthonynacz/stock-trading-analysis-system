@@ -54,6 +54,7 @@ from db.models import (
     UserPreferences,
     Watchlist,
 )
+from db.news_sets import legacy_news
 from services.delivery import send_discord
 from services.entitlements import (
     get_entitlements_for,
@@ -345,6 +346,7 @@ async def _scan_news_spike(
         .where(
             NewsTickerRelevance.ticker.in_(scope_tickers),
             MarketNews.published_at >= cutoff,
+            legacy_news(),
         )
     )
     fires = 0
