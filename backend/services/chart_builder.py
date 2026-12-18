@@ -43,6 +43,7 @@ from db.models import (
     OptionsSnapshot,
     Recommendation,
 )
+from db.news_sets import legacy_news
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +203,7 @@ class ChartBuilder:
                     NewsTickerRelevance.ticker == ticker,
                     MarketNews.published_at >= datetime.combine(from_date, datetime.min.time(), tzinfo=timezone.utc),
                     MarketNews.published_at <= datetime.combine(to_date, datetime.max.time(), tzinfo=timezone.utc),
+                    legacy_news(),
                 )
             )
             agg: dict[str, list[float]] = defaultdict(list)

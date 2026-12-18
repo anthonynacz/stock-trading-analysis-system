@@ -16,7 +16,7 @@ Unified in `utils/data_sources.py` with rate limiting and fallback chains:
 - **Earnings calendar**: FMP (primary, provides EPS estimates) → yfinance
 - **Insider trades**: FMP (primary) → Finnhub
 - **Prices/fundamentals/options**: yfinance (primary, no key needed); MarketData.app for on-demand option reads only (below)
-- **News**: Finnhub → FMP → NewsAPI. Per-ticker Finnhub uses a **3-day rolling window** (`from=today-3,to=today`) so Monday's premarket scan catches Sat/Sun articles and Tuesday-after-holiday catches the holiday's news. URL + content-hash dedup in `scan_news` absorbs the overlap with prior runs at no cost.
+- **News**: Finnhub → FMP → NewsAPI. Per-ticker Finnhub uses a **3-day rolling window** (`from=today-3,to=today`) so Monday's premarket scan catches Sat/Sun articles and Tuesday-after-holiday catches the holiday's news. URL + content-hash dedup in `scan_news` absorbs the overlap with prior runs at no cost. Each item carries `provider` (finnhub / fmp / newsapi), stored on the row. Separately, the store-only extras step reads FMP stock news, press releases and SEC filings through `radar.context.fmp_request` (key masked; `services/CLAUDE.md` § news_extras); those rows never reach this chain's readers. Known quirk, left as is: the FMP fallback stores `publishedDate` (US/Eastern) as a naive time.
 
 ## MarketData (on-demand option reads)
 

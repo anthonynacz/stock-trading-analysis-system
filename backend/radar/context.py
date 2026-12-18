@@ -45,28 +45,39 @@ def _key() -> str:
     return os.environ.get("FMP_API_KEY", "")
 
 
-def _mask(text: Any) -> str:
-    key = _key()
+def _mask(text: Any, key: str | None = None) -> str:
+    key = _key() if key is None else key
     return str(text).replace(key, "***") if key else str(text)
+
+
+def fmp_request(path: str, params: dict | None = None, *, key: str | None = None,
+                timeout: float | None = None) -> tuple[int | None, Any]:
+    """GET an FMP endpoint: (HTTP status or None on a transport error, JSON body or None). An FMP error body
+    ("Error Message" / "message") gives None. Errors are logged with the key masked. `key`: None reads
+    FMP_API_KEY from the environment (the radar); the backend passes its settings value. Shared with the
+    backend's store-only news extras (services/news_extras.py)."""
+    import httpx
+
+    key = _key() if key is None else key
+    try:
+        r = httpx.get(BASE + path, params={**(params or {}), "apikey": key},
+                      timeout=CONTEXT["timeout_s"] if timeout is None else timeout)
+        if r.status_code != 200:
+            logger.info("fmp %s: HTTP %s", path, r.status_code)
+            return r.status_code, None
+        body = r.json()
+        if isinstance(body, dict) and ("Error Message" in body or "message" in body):
+            logger.info("fmp %s: %s", path, _mask(body.get("Error Message") or body.get("message"), key)[:120])
+            return r.status_code, None
+        return r.status_code, body
+    except Exception as e:  # noqa: BLE001 - context is optional
+        logger.info("fmp %s: %s: %s", path, type(e).__name__, _mask(e, key)[:120])
+        return None, None
 
 
 def fmp_get(path: str, params: dict | None = None) -> Any:
     """GET an FMP endpoint (JSON), None on any failure. Errors are logged with the key masked."""
-    import httpx
-
-    try:
-        r = httpx.get(BASE + path, params={**(params or {}), "apikey": _key()}, timeout=CONTEXT["timeout_s"])
-        if r.status_code != 200:
-            logger.info("fmp %s: HTTP %s", path, r.status_code)
-            return None
-        body = r.json()
-        if isinstance(body, dict) and ("Error Message" in body or "message" in body):
-            logger.info("fmp %s: %s", path, _mask(body.get("Error Message") or body.get("message"))[:120])
-            return None
-        return body
-    except Exception as e:  # noqa: BLE001 - context is optional
-        logger.info("fmp %s: %s: %s", path, type(e).__name__, _mask(e)[:120])
-        return None
+    return fmp_request(path, params)[1]
 
 
 # ---------------------------------------------------------------- parsing (pure)

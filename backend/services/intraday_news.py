@@ -34,6 +34,7 @@ from db.models import (
     UniverseStock,
     Watchlist,
 )
+from db.news_sets import legacy_news
 from services.analyst_tracker import AnalystTracker
 from services.earnings_calendar import EarningsCalendarService
 from services.news_scanner import NewsScanner
@@ -242,9 +243,12 @@ async def run_intraday_news_scan() -> dict:
             return {**stats, "skipped": False}
 
         rel_result = await session.execute(
-            select(NewsTickerRelevance).where(
+            select(NewsTickerRelevance)
+            .join(MarketNews, MarketNews.id == NewsTickerRelevance.news_id)
+            .where(
                 NewsTickerRelevance.news_id.in_(news_ids),
                 NewsTickerRelevance.ticker.in_(active_tickers),
+                legacy_news(),   # new_items are legacy rows already; kept uniform with every other reader
             )
         )
         relevance_rows = list(rel_result.scalars().all())

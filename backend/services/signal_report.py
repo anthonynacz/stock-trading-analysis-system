@@ -780,6 +780,7 @@ def load(engine: Engine, days: int, today: date | None = None) -> tuple[list[Rec
                            Sector, UniverseStock)
     R, O, B = Recommendation.__table__, RecommendationOutcome.__table__, QuantDailyBar.__table__
     N, NR, S, U = MarketNews.__table__, NewsTickerRelevance.__table__, Sector.__table__, UniverseStock.__table__
+    from db.news_sets import legacy_news   # the engine's view only: rows stored by the news extras step are excluded
     today = today or datetime.now(ET).date()
     since = today - timedelta(days=days)
     recs: list[Rec] = []
@@ -817,7 +818,7 @@ def load(engine: Engine, days: int, today: date | None = None) -> tuple[list[Rec
         nq = (select(NR.c.ticker, N.c.published_at, N.c.detected_at, N.c.sentiment_score, NR.c.relevance_score,
                      N.c.headline)
               .select_from(N.join(NR, NR.c.news_id == N.c.id))
-              .where(N.c.published_at >= bindparam("lo"), N.c.published_at < bindparam("hi")))
+              .where(N.c.published_at >= bindparam("lo"), N.c.published_at < bindparam("hi"), legacy_news(N)))
         lo = datetime(since.year, since.month, since.day, tzinfo=timezone.utc) - timedelta(hours=WINDOW_H + 24)
         end = datetime(today.year, today.month, today.day, tzinfo=timezone.utc) + timedelta(days=2)
         while lo < end:

@@ -32,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import MarketNews, NewsTickerRelevance
+from db.news_sets import legacy_news
 from services.llm import LLMUnavailable, agenerate_structured, agenerate_text
 from utils.data_sources import DataSourceClient
 from utils.finbert import score_batch
@@ -112,6 +113,7 @@ async def _fetch_relevant_news(
             NewsTickerRelevance.ticker == ticker,
             NewsTickerRelevance.relevance_score >= Decimal(str(MIN_RELEVANCE)),
             MarketNews.published_at >= cutoff,
+            legacy_news(),
         )
         .order_by(MarketNews.published_at.desc())
         .limit(150)
@@ -127,6 +129,7 @@ async def _fetch_relevant_news(
         .where(
             MarketNews.ticker == ticker,
             MarketNews.published_at >= cutoff,
+            legacy_news(),
         )
         .order_by(MarketNews.published_at.desc())
         .limit(150)

@@ -244,3 +244,27 @@ MARKETDATA_ONDEMAND: dict = {
 # The 16:45 ET P&L snapshot's option mark: "marketdata" (MarketData mid, the rules above; Yahoo when it cannot)
 # or "yahoo" (Yahoo's last trade, the mark before 2026-12-04). Switching moves the P&L chart once.
 PNL_SNAPSHOT_OPTION_MARK = "marketdata"
+
+# ── News extras (store only, services/news_extras.py) ───────────────────────
+# After the scheduled news phase's normal scan (06:30, 09:45, 16:45 ET; also a manual news phase run, never
+# the hourly intraday scan), FMP stock news, press releases and SEC filings of each active watchlist ticker are
+# stored in market_news with is_extra = true, for offline studies. No live reader sees them (db/news_sets.py).
+# Needs FMP_API_KEY (empty: a silent no-op). Requests per ticker: 1 news + 1 press + one per filing form below,
+# i.e. 4 x 60 tickers = 240 per run, ~720 a day, paced at requests_per_second (production shares the key).
+NEWS_EXTRAS = {
+    "enabled": True,
+    "requests_per_second": 3.0,        # pacing; FMP allows ~300 a minute and the radar uses the same key
+    "timeout_s": 10,
+    # Newest items considered per ticker per run (FMP returns newest first); older ones in the reply are
+    # dropped. News is the voluminous one (large caps: dozens a day).
+    "news_per_ticker": 50,
+    "press_per_ticker": 20,
+    "filings_per_ticker": 20,          # per form request
+    # Press releases: the title is the headline; the first this-many characters of the text (whitespace
+    # collapsed) are the summary.
+    "press_excerpt_chars": 1500,
+    # SEC forms requested (one request each) and kept. 8-K: US issuers' material events; 6-K: the same for
+    # foreign private issuers (ASML, TSM, NVO, ARM, NU in the universe file no 8-K). Amendments are kept.
+    "filing_requests": ("8-K", "6-K"),
+    "filing_forms": ("8-K", "8-K/A", "6-K", "6-K/A"),
+}

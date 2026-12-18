@@ -894,6 +894,7 @@ class DataSourceClient:
                         "related_tickers": item.get("related", "").split(",")
                         if item.get("related")
                         else [ticker] if ticker else [],
+                        "provider": "finnhub",
                     }
                 )
             return results
@@ -925,6 +926,7 @@ class DataSourceClient:
                         "published_at": item.get("publishedDate", ""),
                         "category": "company",
                         "related_tickers": [item.get("symbol", ticker)],
+                        "provider": "fmp",
                     }
                 )
             return results
@@ -951,6 +953,7 @@ class DataSourceClient:
                         "published_at": item.get("publishedAt", ""),
                         "category": "company",
                         "related_tickers": [ticker],
+                        "provider": "newsapi",
                     }
                 )
             return results

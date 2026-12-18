@@ -11,12 +11,13 @@ import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from config import settings
 from db.models import MarketNews, NewsTickerRelevance
+from db.news_sets import extra_news, legacy_news
 from utils.data_sources import DataSourceClient
 from utils.finbert import score_batch
 from utils.scoring import (
@@ -100,6 +101,8 @@ class NewsScanner:
             return []
 
         # Collect existing source_urls to deduplicate --------------------------
+        # Only the legacy set counts: a story the store-only extras step stored first is stored again here
+        # exactly as before the extras existed, and that extra copy is removed at insert (below).
         urls = [item.get("url", "") for _, item in raw_items if item.get("url")]
         existing_urls: set[str] = set()
         # Map existing URLs to their MarketNews IDs for relevance backfill
@@ -107,7 +110,7 @@ class NewsScanner:
         if urls:
             result = await self._session.execute(
                 select(MarketNews.id, MarketNews.source_url).where(
-                    MarketNews.source_url.in_(urls)
+                    MarketNews.source_url.in_(urls), legacy_news(),
                 )
             )
             for row in result.all():
@@ -196,6 +199,7 @@ class NewsScanner:
                 select(MarketNews.content_hash, MarketNews.sentiment_score).where(
                     MarketNews.content_hash.in_(unique_hashes),
                     MarketNews.sentiment_score.isnot(None),
+                    legacy_news(),
                 )
             )
             # Multiple rows may share a hash; first one wins (all should be
@@ -266,6 +270,7 @@ class NewsScanner:
                 published_at=published_at,
                 source_url=item.get("url") or None,
                 content_hash=candidate_hashes[i],
+                provider=item.get("provider") or None,
             )
 
             # Compute relevance for all watchlist tickers
@@ -288,11 +293,32 @@ class NewsScanner:
 
         # Persist --------------------------------------------------------------
         if new_items:
+            await self._drop_extra_copies(new_items)
             self._session.add_all(new_items)
             await self._session.commit()
             logger.info("Inserted %d new news items", len(new_items))
 
         return new_items
+
+    async def _drop_extra_copies(self, new_items: list[MarketNews]) -> None:
+        """One story, one row, and the legacy row wins: delete store-only extra rows (and their relevance
+        rows) with the same source_url or content_hash as a legacy row about to be inserted."""
+        urls = [n.source_url for n in new_items if n.source_url]
+        hashes = [n.content_hash for n in new_items if n.content_hash]
+        conds = []
+        if urls:
+            conds.append(MarketNews.source_url.in_(urls))
+        if hashes:
+            conds.append(MarketNews.content_hash.in_(hashes))
+        if not conds:
+            return
+        ids = [r[0] for r in (await self._session.execute(
+            select(MarketNews.id).where(extra_news(), or_(*conds)))).all()]
+        if not ids:
+            return
+        await self._session.execute(delete(NewsTickerRelevance).where(NewsTickerRelevance.news_id.in_(ids)))
+        await self._session.execute(delete(MarketNews).where(MarketNews.id.in_(ids)))
+        logger.info("Replaced %d extra rows by the legacy rows of the same stories", len(ids))
 
     # ------------------------------------------------------------------
     # get_recent_news
@@ -321,11 +347,12 @@ class NewsScanner:
                 .where(
                     NewsTickerRelevance.ticker == ticker,
                     MarketNews.published_at >= cutoff,
+                    legacy_news(),
                 )
                 .options(selectinload(MarketNews.ticker_relevances))
             )
         else:
-            stmt = select(MarketNews).where(MarketNews.published_at >= cutoff)
+            stmt = select(MarketNews).where(MarketNews.published_at >= cutoff, legacy_news())
 
         if category is not None:
             stmt = stmt.where(MarketNews.category == category)
