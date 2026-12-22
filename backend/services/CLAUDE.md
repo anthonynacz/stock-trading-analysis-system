@@ -166,8 +166,8 @@ labels are scored with `signal_report`'s machinery. The rules, hypotheses and pa
 `docs/news-event-study.md`; anything changed there or in the prompt after labels exist is a new version, reported apart.
 - **Read-only:** DB access only through `signal_report.make_engine` (SELECT guard); labels, manifest and state go to
   `RADAR_BACKUP_DIR/news-event-study/` (the backend mounts the radar backup volume). Never the live pipeline.
-- **Spend gate:** `APPROVED_MAX_DOLLARS` ships at 0, so `classify` refuses; the owner raises it in a commit after reading
-  `plan`. Hard caps (`MAX_*`) count the API's own usage across resumes. Prices are an assumption in a constant: verify.
+- **Spend gate:** `classify` refuses above `APPROVED_MAX_DOLLARS` (0 = no spend; the owner approved $25 on 2026-12-22 after
+  reading `plan`; raising it or `MAX_DOLLARS` needs a new approval). Hard caps (`MAX_*`) count the API's own usage across resumes. Prices are an assumption in a constant: verify.
 - **Run:** deploy requests `news-event-plan`, `news-event-study` (detached, resumable, single flight), `news-event-report`
   (`docs/deploy.md`). Prompt text is untrusted data (escaped, delimited; parser accepts only the enumerations).
 

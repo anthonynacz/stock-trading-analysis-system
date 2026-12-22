@@ -83,22 +83,24 @@ PROMPT_VERSION = 1                 # any prompt change = a new version, classifi
 MODEL_TRAINING_CUTOFF: date | None = None
 MODEL_TRAINING_CUTOFF_SOURCE = "unknown (not stated in the reference available on 2026-12-18)"
 # USD per million tokens for MODEL (prompts up to 100K tokens). Source: Anthropic's model table as cached in the
-# Claude API reference available to the author on 2026-12-18 (cached 2026-11-03). VERIFY against the provider's
-# current pricing page (anthropic.com/pricing) before approving any spend: these are assumptions, not facts.
+# Claude API reference (cached 2026-12-10, unchanged from 2026-11-03). The provider's pricing page
+# (anthropic.com/pricing) is the authority; the dollar caps below are computed with these prices.
 PRICE_INPUT_PER_MTOK = 0.10
 PRICE_OUTPUT_PER_MTOK = 0.50
-PRICE_SOURCE = "Anthropic model table as cached 2026-11-03 (verify at anthropic.com/pricing)"
+PRICE_SOURCE = "Anthropic model table as cached 2026-12-10 (verify at anthropic.com/pricing)"
 BATCH_SIZE = 8                     # articles per request (see docs: attribution vs prompt overhead)
 MAX_TOKENS_PER_REQUEST = 1200      # ~70 output tokens per article x 8, with room; a cut answer is retried
 MIN_INTERVAL_S = 1.5               # at most 40 requests a minute, one at a time
 MAX_CONSECUTIVE_FAILURES = 5
 
 # ── Spend gate (hard caps, counted across resumes from response.usage) ───────
-APPROVED_MAX_DOLLARS = 0.0         # the owner raises this in a commit after reading `plan`; 0 = nothing may be spent
+# Approved by the owner on 2026-12-22 after reading the plan (209,699 pairs, estimate $8.93..$18.22). 0 = no spend.
+APPROVED_MAX_DOLLARS = 25.0
 MAX_DOLLARS = 25.0                 # never above this, whatever is approved
-MAX_REQUESTS = 25_000
-MAX_INPUT_TOKENS = 40_000_000
-MAX_OUTPUT_TOKENS = 8_000_000
+# Sized to that plan's upper estimate (28,876 requests, 91.2M input, 18.2M output tokens) with a small margin.
+MAX_REQUESTS = 32_000
+MAX_INPUT_TOKENS = 100_000_000
+MAX_OUTPUT_TOKENS = 20_000_000
 
 # Token estimates for `plan` (characters per token, low / high count) and output tokens per article.
 CHARS_PER_TOKEN = (4.0, 2.8)

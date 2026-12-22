@@ -191,6 +191,7 @@ def _tiny_db(path: Path) -> tuple[str, date]:
 
 
 def test_plan_counts_filters_and_dedup(tmp_path, monkeypatch):
+    monkeypatch.setattr(ne, "APPROVED_MAX_DOLLARS", 0.0)
     url, today = _tiny_db(tmp_path / "t.db")
     monkeypatch.setattr(ne, "key_present", lambda: False)
     p = ne.make_plan(ne.Cache(tmp_path / "c"), url, days=30, today=today)
@@ -439,6 +440,7 @@ def test_quiet_windows():
 # ── Classify: gate, budget, resume, lock, read-only ──────────────────────────
 
 def test_classify_refuses_without_approval_and_sends_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(ne, "APPROVED_MAX_DOLLARS", 0.0)
     url, today = _tiny_db(tmp_path / "t.db")
     client = FakeClient()
     cache = ne.Cache(tmp_path / "c")
@@ -640,6 +642,8 @@ def test_deploy_script_syntax_and_unknown_request():
     assert subprocess.run(["bash", str(script)], env=env, capture_output=True).returncode == 2
 
 
-def test_approval_constant_ships_at_zero():
+def test_approval_is_the_amount_the_owner_approved():
+    """Approved on 2026-12-22: $25, which is also the hard ceiling. Raising either needs a new approval."""
     src = (REPO / "backend" / "services" / "news_event_study.py").read_text()
-    assert re.search(r"^APPROVED_MAX_DOLLARS = 0\.0\b", src, re.M)
+    assert re.search(r"^APPROVED_MAX_DOLLARS = 25\.0$", src, re.M)
+    assert re.search(r"^MAX_DOLLARS = 25\.0\b", src, re.M)
