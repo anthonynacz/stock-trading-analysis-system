@@ -71,9 +71,9 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
     running backend container. Prints the article-ticker pairs after the filters and de-duplication, the token
     and cost estimate with the prices assumed (verify them on the provider's pricing page), the caps, whether
     `ANTHROPIC_API_KEY` is present (yes / no) and whether a start would be refused. Counts only, public log.
-  - **Spend needs approval in code:** `APPROVED_MAX_DOLLARS` in `backend/services/news_event_study.py` ships at 0,
-    so nothing can be spent. After reading the plan, the owner sets it (at most `MAX_DOLLARS`) to at least the
-    upper estimate the plan prints, in a commit; pushing it rebuilds the backend like any backend change.
+  - **Spend needs approval in code:** `APPROVED_MAX_DOLLARS` in `backend/services/news_event_study.py` (0 = no
+    spend) is the owner's approval after reading the plan: $25 on 2026-12-22, for an estimate of $9 to $18. A
+    change is a commit; pushing it rebuilds the backend like any backend change.
   - `news-event-study` runs the preflight (refused without the key, while a run is going, without approval or
     beyond the caps), then starts `classify` **detached** in the backend container (`docker compose exec -d`,
     `nice -n 19`, one request at a time, at most 40 a minute, paused on weekdays 09:30-10:50 and 16:10-17:25 ET
