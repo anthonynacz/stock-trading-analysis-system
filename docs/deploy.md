@@ -84,6 +84,10 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   - **A deploy that recreates the backend container stops a running classification.** The labels survive on the
     volume (one line per article-ticker pair, written as each request returns): status says "interrupted", and
     `news-event-study` resumes without resending anything already labelled.
+  - `news-label-audit` checks the accuracy of those labels (`services/news_label_audit.py`): detached, resumable, at
+    most $5 (`AUDIT_MAX_DOLLARS`), labels to `news-label-audit/` on the same volume. `news-label-report` changes
+    nothing and prints its counts. `scripts/news-judge.sh`, by hand on the server, lets the owner read 30 articles
+    blind; it is the only part that shows article text.
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
