@@ -191,6 +191,12 @@ labels are scored with `signal_report`'s machinery. The rules, hypotheses and pa
 **News link re-test** (`services/news_link_retest.py`, deploy request `news-link-retest`, read-only): the engine's 48 h
 average over the last 180 days with the links today's matching rule makes, same articles and scoring. Its pass rule was
 fixed in the module docstring before any result; do not tune it on the report.
+**Measured 2026-12-24: news points NOT SUPPORTED** (10,464 recs, 2026-06-27..12-24; 53% of the stored links survive).
+Corrected links, T+5, next open, minus SPY: IC -0.015 (t -0.6; halves -0.049 / +0.023); positive episodes -43 bp
+[-91, +15] against same-day names; negative ones did not lag (they beat the others by 42 bp, interval includes 0).
+Correcting the links changes the IC by 0.000 (t 0.0): wrong links were not why the signal fails. The fix makes the
+signal fire MORE often (4,007 rec days against 3,183). Context only, never a rule from this sample: names with
+negative news that names them BEAT the others over 20 sessions by 187 bp [77, 258].
 
 ## Positions marks (`services/pnl.py`)
 

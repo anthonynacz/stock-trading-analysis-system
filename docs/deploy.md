@@ -90,6 +90,8 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
     blind; it is the only part that shows article text.
   - `news-link-retest` changes nothing and calls no model: `python -m services.news_link_retest`, the news sentiment
     signal of the last 180 days with corrected article links, against forward returns. Aggregates only.
+  - `finbert-review` changes nothing and calls no model: `python -m services.finbert_review`, FinBERT's stored scores
+    against the labels above. Counts only.
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
