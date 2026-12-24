@@ -158,3 +158,28 @@ next; its labels could then carry the outcome. Mitigations, all fixed now:
   the set the engine's news signals were built from. Extras may be reported only in a clearly separate
   **exploratory** section, once enough history has accumulated, never as or within a verdict. Nothing else changes:
   hypotheses, taxonomy, weights, filters, windows and pass criteria are as written above.
+- **2026-12-24, recorded after the run (implementation details, no rule changed):** the sample manifest is written at
+  the first start that passes the approval and budget checks; article rows deleted since then count as unparsed;
+  `classify` pauses during the weekday pipeline phases.
+
+## Result (2026-12-24, prompt version 1)
+
+Sample 2026-06-26..2026-12-23, 10,487 recs on 131 dates; 208,316 pairs labelled, 0 unparsed, $14.88. Returns are
+next-session open to close of T+k minus SPY.
+
+| | Verdict | Whole | First half | Second half |
+|---|---|---|---|---|
+| H1: event score vs T+1 | FAIL | IC -0.002, t -0.1 | -0.014, t -1.0 | +0.010, t +0.6 |
+| H2+: positive episodes, T+1 | FAIL | +16 bp [+4, +29] | +16 [-1, +33] | +17 [-3, +37] |
+| H2-: negative episodes, T+1 | FAIL (wrong sign) | +23 bp [+2, +45] | +37 [+7, +73] | +9 [-16, +34] |
+| H3: excluded articles (control) | PASS | IC -0.012, t -0.9 | +0.007, t +0.4 | -0.030, t -1.5 |
+| H4: earnings / guidance, T+1 | FAIL | +39 bp, t +2.2 | +19, t +0.9 | +58, t +2.0 |
+| H4: earnings / guidance, T+5 | FAIL | +77 bp, t +1.3 | +13, t +0.2 | +144, t +1.4 |
+
+- The event score is no better than the FinBERT average (IC difference -0.012, t -0.8).
+- Names with a positive and names with a negative event both beat the same-day names, so the labelled direction does
+  not separate winners from losers.
+- **Label reliability:** the anonymised control agrees on direction in 66% of pairs (bar: 85%), on event type in 67%,
+  on subject in 49%. There is no named-vs-named repeat, so name bias or leakage cannot be told apart from
+  run-to-run noise. Noisy labels could also hide a weak effect: this is "not found", not proof of absence.
+- Only 6% of pairs had a direction, the company as subject and a new fact; 93% were rated low materiality.
