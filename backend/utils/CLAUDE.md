@@ -9,6 +9,14 @@ News sentiment uses `ProsusAI/finbert`, a BERT model fine-tuned on financial tex
 - Model lazy-loads on first call (~500MB, cached by HuggingFace)
 - Runs on CPU (torch CPU-only installed via `--index-url https://download.pytorch.org/whl/cpu`)
 
+**Accuracy, measured 2026-12-24** (`services/finbert_review.py`, deploy request `finbert-review`, read-only, no model
+call; bar 85% fixed beforehand): **not accurate enough**. Against the audit's referee on 283 pairs naming the company:
+69% agreement [63, 74] (the study's small model 76%), 17 opposite calls (small model 1), 13 of its 82 negative calls
+were good news. That sample over-represents real news. Over all 97,871 still-linked pairs FinBERT takes a side on 69%,
+the small model on 27%, mostly on opinion pieces, recaps and macro. Label order (positive, negative, neutral) is
+correct. One score per article, whatever company it is linked to. Better labels alone are no reason to expect
+returns: the small model's event score did not predict them either (`docs/news-event-study.md`).
+
 ## Data Sources
 
 Unified in `utils/data_sources.py` with rate limiting and fallback chains:
