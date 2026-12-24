@@ -3,6 +3,7 @@
 import re
 
 from config import TIER1_FIRMS, TIER2_FIRMS, WATCHLIST_WEIGHTS
+from utils.company_match import find_company, match_text
 
 # ── Rating tier lookup ──────────────────────────────────────────────────────
 
@@ -313,27 +314,46 @@ _NOT_A_SUBJECT = {"the", "a", "an", "why", "how", "what", "is", "are", "could", 
                   "these", "here", "here's", "top", "best", "better", "do", "does", "buy", "sell"}
 
 
+# Banks and brokers whose analysts rate other companies.
+_RATING_FIRMS = {"MS", "JPM", "GS", "BAC", "WFC", "C", "UBS", "BCS", "DB", "RY", "BMO", "TD", "CM", "BNS", "MFG", "TFC",
+                 "HSBC", "JEF", "RJF", "SF", "EVR", "PIPR", "OPY", "KEY", "CFG", "NMR"}
+_RATING_ACTION = re.compile(r"\b(?:price\s+targets?|targets?\s+to\s+\$|target|upgrade[sd]?|downgrade[sd]?|initiates?|"
+                            r"coverage|ratings?|overweight|underweight|outperform|underperform)\b", re.I)
+_RATER_AFTER = re.compile(r"^(?:\s+(?:securities|capital(?:\s+markets)?|research|analysts?|markets))?\s+"
+                          r"(?:adjusts|raises|lifts|cuts?|lowers|trims|boosts|hikes|upgrades?|downgrades?|initiates|starts|"
+                          r"resumes|maintains|keeps|reiterates|sees|says|names|picks|has\s+(?:up|down)graded)\b", re.I)
+_RATER_BEFORE = re.compile(r"\b(?:as|by|after|from|at)\s+$", re.I)
+
+
+def _is_rating_firm(ticker: str, company_name: str | None, headline: str, pos: int) -> bool:
+    """The company is only the analyst's employer: "Morgan Stanley Raises Its Spotify Target to $750"."""
+    if ticker.upper() not in _RATING_FIRMS or not _RATING_ACTION.search(headline):
+        return False
+    name = match_text(ticker, company_name, headline, pos)
+    return bool(_RATER_AFTER.search(headline[pos + len(name):]) or _RATER_BEFORE.search(headline[:pos]))
+
+
 def is_third_party_mention(ticker: str, company_name: str | None, headline: str) -> bool:
     """True when ``headline`` is another company's news that names the ticker only as a partner,
     customer or platform: the first mention comes after a linking word ("for", "with", "on",
     "powered by", "partners with", ...) and not at the start of the headline, where the subject is.
 
     "Aviz Networks Delivers Production-Ready SONiC for the Marvell Ethernet Switching Portfolio" -> True
+    A bank or broker named only as the analyst ("UBS Adjusts Amgen Price Target to $550") counts too.
     "Marvell Unveils Second-generation Structera X" -> False (Marvell is the subject)
     "Better AI Stock: Arm vs. Marvell Technology" -> False (a comparison, not a partner mention)
     "The AI Spending Boom Could Be Just Getting Started for Microsoft" -> False (commentary, no announcer)
     """
-    words = re.findall(r"[A-Za-z0-9&'.\-]+", headline or "")
-    if not words:
+    pos = find_company(ticker, company_name, headline)
+    if pos is None:
         return False
-    tokens = {ticker.lower()}
-    if company_name:
-        first = next((w.strip(",.()").lower() for w in company_name.split() if len(w.strip(",.()")) > 3), None)
-        if first:
-            tokens.add(first)
+    if _is_rating_firm(ticker, company_name, headline, pos):
+        return True
+    word = r"[A-Za-z0-9&'.\-]+"
+    words = re.findall(word, headline)
+    hit = len(re.findall(word, headline[:pos]))
     norm = [w.lower().rstrip(".,:;").removesuffix("'s") for w in words]
-    hit = next((i for i, w in enumerate(norm) if w in tokens or w.strip("()") in tokens), None)
-    if hit is None or hit < _SUBJECT_WINDOW:
+    if hit < _SUBJECT_WINDOW:
         return False
     if norm[0] in _NOT_A_SUBJECT or norm[0][:1].isdigit():
         return False
@@ -356,31 +376,13 @@ def compute_ticker_relevance(
     Returns ``(relevance_score, relevance_source)`` or ``(0.0, "")`` if
     the article is not relevant.
     """
-    headline_lower = headline.lower()
-    summary_lower = (summary or "").lower()
-    ticker_lower = ticker.lower()
-
-    # Build searchable name tokens from company name (first word if > 3 chars)
-    name_tokens: list[str] = []
-    if company_name:
-        for word in company_name.split():
-            w = word.strip(",.()").lower()
-            if len(w) > 3:
-                name_tokens.append(w)
-                break  # use only the first significant word
-
-    def _in_text(text: str) -> bool:
-        if ticker_lower in text.split():
-            return True
-        return any(t in text for t in name_tokens)
-
-    if _in_text(headline_lower):
+    if find_company(ticker, company_name, headline) is not None:
         if is_third_party_mention(ticker, company_name, headline):
             # Named, but only as someone else's partner: below the intraday materiality bar (0.7).
             return 0.6, "THIRD_PARTY"
         return 1.0, "HEADLINE"
 
-    if summary_lower and _in_text(summary_lower):
+    if find_company(ticker, company_name, summary) is not None:
         return 0.7, "SUMMARY"
 
     if ticker.upper() in [t.upper().strip() for t in api_related_tickers]:
