@@ -198,6 +198,11 @@ Correcting the links changes the IC by 0.000 (t 0.0): wrong links were not why t
 signal fire MORE often (4,007 rec days against 3,183). Context only, never a rule from this sample: names with
 negative news that names them BEAT the others over 20 sessions by 187 bp [77, 258].
 
+**Score review** (`services/score_review.py`, deploy request `score-review`, read-only): does the total conviction score
+rank stocks, what does each signal family add, does news tone order names correctly, and four news tests (size of move,
+already moved, unusual volume, sector / geopolitical points). Families, tests and pass marks were fixed in the module
+docstring before any result; a new engine signal needs a family there (a test fails otherwise).
+
 ## Positions marks (`services/pnl.py`)
 
 `mark_option_positions` prices OPEN calls / puts for `/positions/refresh-all`, `/positions/{id}/refresh-price` and the 16:45 ET `pnl_snapshot`: the exact contract's MarketData mid (bid > 0, ask >= bid, spread <= 40% of mid), else its MarketData last trade, else Yahoo's last trade; it stores `price_source` / `price_basis` / `price_as_of`. The snapshot follows `config.PNL_SNAPSHOT_OPTION_MARK` (`"marketdata"` since 2026-12-04, `"yahoo"` = the old last-trade mark): the switch moved the P&L chart once, by the gap between last trade and mid of each open option.
