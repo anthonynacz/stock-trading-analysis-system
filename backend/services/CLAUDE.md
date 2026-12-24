@@ -188,6 +188,10 @@ labels are scored with `signal_report`'s machinery. The rules, hypotheses and pa
   rule (ON 35,276 of 40,125; BILL, TTD, ET, GPN, FSLR nearly all). They hardly touched the event score (486 of 12,602
   counted pairs) but were in every FinBERT average, so the 2026-12-18 sentiment measurement above is of a polluted signal.
 
+**News link re-test** (`services/news_link_retest.py`, deploy request `news-link-retest`, read-only): the engine's 48 h
+average over the last 180 days with the links today's matching rule makes, same articles and scoring. Its pass rule was
+fixed in the module docstring before any result; do not tune it on the report.
+
 ## Positions marks (`services/pnl.py`)
 
 `mark_option_positions` prices OPEN calls / puts for `/positions/refresh-all`, `/positions/{id}/refresh-price` and the 16:45 ET `pnl_snapshot`: the exact contract's MarketData mid (bid > 0, ask >= bid, spread <= 40% of mid), else its MarketData last trade, else Yahoo's last trade; it stores `price_source` / `price_basis` / `price_as_of`. The snapshot follows `config.PNL_SNAPSHOT_OPTION_MARK` (`"marketdata"` since 2026-12-04, `"yahoo"` = the old last-trade mark): the switch moved the P&L chart once, by the gap between last trade and mid of each open option.
