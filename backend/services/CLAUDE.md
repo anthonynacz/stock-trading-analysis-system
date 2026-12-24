@@ -89,6 +89,14 @@ Otherwise, with conviction ≥ 30 the move today decides, by direction: **REACTI
 
 ## Third-party partner news
 
+**Which articles name a company** is decided only by `utils/company_match.py::find_company` (used by
+`compute_ticker_relevance` and `is_third_party_mention`): explicit tickers, whole-word names, and extra evidence for
+names or tickers that are ordinary words (`utils/ordinary_words.py`: Target, Visa, NOW). Never go back to lower-cased
+substring matching. Measured 2026-12-24 on 8,983 real headlines x 400 large companies (Yahoo's own tags as the key,
+which miss some real mentions): links Yahoo does not confirm fell from 5,720 to 282 on the held-back half, confirmed
+ones from 3,583 to 3,524. A bank named only as the analyst ("UBS Adjusts Amgen Price Target") is THIRD_PARTY (0.6).
+Rows stored before the fix keep their old relevance, so studies over older news still contain the wrong links.
+
 `utils.scoring.is_third_party_mention()` flags headlines that are another company's announcement naming the ticker only as a partner or platform ("Aviz Networks Delivers ... for the Marvell ..."): the ticker is not in the first 3 words, the headline starts with a named company and an announcement verb, and a linking word (for / with / on / built on / partners with ...) precedes the mention. For such pairs `compute_ticker_relevance` returns 0.6 `THIRD_PARTY` (below the intraday rescore bar of 0.7) and `assign_impact_level(..., third_party=True)` never returns HIGH. Tests: `tests/test_entry_strategy_and_partner_news.py`.
 
 Technical indicators (RSI-14, 5d/20d momentum, volume ratio, drawdown metrics, consecutive down days, down-day volume ratio, OHLC candlestick metrics) are computed from yfinance 2-month price history via `DataSourceClient.get_technical_indicators()`. Moving averages (50d, 200d), short interest, and 52-week range come from yfinance `.info` via `get_stock_data()`. SPY benchmark comes from `get_market_benchmark()`.
@@ -173,6 +181,11 @@ labels are scored with `signal_report`'s machinery. The rules, hypotheses and pa
 - **Measured 2026-12-24** (208,316 pairs, recs 2026-06-26..12-23, $14.88): H1, H2+, H2- and H4 FAIL, so per the
   pre-registration event-based news is closed for this engine; re-test only as a new version on new data. Numbers:
   `docs/news-event-study.md` § Result. Do not rebuild the news signal on LLM event labels from this sample.
+
+- **Label audit** (`services/news_label_audit.py`, deploy requests `news-label-audit` / `news-label-report`, owner's blind
+  reading `scripts/news-judge.sh`): were the study's labels right? A stronger model relabels 400 pairs, the study's
+  model repeats them, $5 cap. The study only ever checked the FORMAT of its answers; until the audit reports, read its
+  FAIL as provisional. Public log = counts only, never article text.
 
 ## Positions marks (`services/pnl.py`)
 

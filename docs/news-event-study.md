@@ -183,3 +183,13 @@ next-session open to close of T+k minus SPY.
   on subject in 49%. There is no named-vs-named repeat, so name bias or leakage cannot be told apart from
   run-to-run noise. Noisy labels could also hide a weak effect: this is "not found", not proof of absence.
 - Only 6% of pairs had a direction, the company as subject and a new fact; 93% were rated low materiality.
+
+## Label audit (designed 2026-12-24, after the result and before any audit label)
+
+The study checked the format of its labels, not their accuracy, and its articles were linked to tickers by a rule that
+let ordinary words match ("buy now" -> NOW). `services/news_label_audit.py` measures both on a fixed sample (200 pairs
+that counted in the score, 200 that did not, seed 20261224): agreement with a stronger model that has not seen the
+labels, agreement of the study's model with itself, the share of wrong links, and 30 pairs read blind by the owner.
+**Bar, fixed now:** direction agreement with the referee of at least 85% on the pairs that counted. Below it the result
+above is reported as "labels too unreliable to tell", not as evidence against event-based news. The audit never changes
+the verdicts themselves; a new test needs a new version on new data.
