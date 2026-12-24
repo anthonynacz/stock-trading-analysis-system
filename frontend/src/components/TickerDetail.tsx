@@ -8,6 +8,7 @@ import { buildDemotionTooltip, detectDemotion } from '../utils/recommendation';
 import { fmtPrice } from '../utils/format';
 import { ActionBadge, DemotionChip } from './ui/badges';
 import { ConvictionBar } from './ui/ConvictionBar';
+import { ScoreNote } from './ui/ScoreNote';
 import { EmptyCard } from './ui/feedback';
 import { SignalBullet } from './SignalBullet';
 import { OptionsFlowSection, StatRow, type Sentiment } from './OptionsFlowSection';
@@ -184,6 +185,7 @@ function TickerDetail({ ticker, companyName, selectedDate, onClose, rotationProt
                 Conviction: {rec.conviction_score}
               </h4>
               <ConvictionBar score={rec.conviction_score} thickness="h-2" />
+              <ScoreNote />
             </div>
           )}
 

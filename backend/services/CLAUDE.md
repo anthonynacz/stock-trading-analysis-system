@@ -202,6 +202,23 @@ negative news that names them BEAT the others over 20 sessions by 187 bp [77, 25
 rank stocks, what does each signal family add, does news tone order names correctly, and four news tests (size of move,
 already moved, unusual volume, sector / geopolitical points). Families, tests and pass marks were fixed in the module
 docstring before any result; a new engine signal needs a family there (a test fails otherwise).
+**Measured 2026-12-24** (10,464 recs, 131 dates to 2026-12-24, next open, minus SPY, T+5): **the total score does not rank
+stocks**, IC -0.025 (t -0.9, both halves negative); strong-buy names -45 bp and strong-sell names +64 bp against the
+day's average rec. No family of the main ones passes alone; one vote per family is no better (-0.028).
+- **News tone points** decide or reverse 16,081 same-day pairs and are right in 49.5% [46.8, 52.3]; exact ties go from
+  1.2% to 1.5% without them, so removing them costs almost no resolution. Sector and geopolitical points add nothing.
+- **News is already priced:** over about two sessions before the entry, names with positive / negative tone had moved
+  119 / 193 bp in the tone's direction; after it, nothing in that direction (negative ones rose 217 bp in 20 sessions).
+- **Leads for new data only (small, may be chance among about 25 verdicts):** an unusual amount of news ranks the SIZE of
+  the next 5 sessions' move (+0.030, t 2.2); options-flow points add +0.008 (t 2.1); `other` (high short interest,
+  already moved) passes alone (+0.073, t 2.2), but short interest fires on few names.
+Do not re-weight signals on this sample; test any new score on recommendations dated after 2026-12-24.
+
+**New score test** (`services/score_v2.py`, `docs/score-v2-test.md`, deploy request `score-v2-report`, read-only): the leads
+above as a fixed rule, judged only on recs from 2026-12-28, at 60 finished rec dates (about 1 April 2027, t >= 2.8) and
+120 (late June 2027, t >= 2.0). It prints no result before a look is due; do not peek with `score-review` on the new
+dates. Until it is done, a change to the options-flow signals, "High Short Interest", "Stock Already Moved", the matching
+rule or the iv_daily capture changes the test's inputs: record it in the doc's change log.
 
 ## Positions marks (`services/pnl.py`)
 

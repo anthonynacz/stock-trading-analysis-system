@@ -17,6 +17,7 @@ import WatchlistChanges from '../components/WatchlistChanges';
 import WatchlistGrid from '../components/WatchlistGrid';
 import TickerDetail from '../components/TickerDetail';
 import RecommendationCard from '../components/RecommendationCard';
+import { ScoreNote } from '../components/ui/ScoreNote';
 import SelectionActionBar from '../components/SelectionActionBar';
 import RotationPreviewModal from '../components/RotationPreviewModal';
 import NewsTimeline from '../components/NewsTimeline';
@@ -341,6 +342,7 @@ export default function Dashboard() {
                 />
               </div>
             </div>
+            <ScoreNote className="-mt-2 mb-4" />
             {recommendations.loading && !recommendations.data ? (
               <LoadingRow />
             ) : recommendations.error ? (

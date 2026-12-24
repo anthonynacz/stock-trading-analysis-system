@@ -133,13 +133,14 @@ def summary(s: Series, halves: tuple[set[date], set[date]], k: int) -> dict[str,
             **{p: float(np.mean(v[p])) if v[p] else None for p in PARTS}}
 
 
-def grade(m: dict[str, Any], good: str = "PASS", bad: str = "FAIL", two_sided: str | None = None) -> str:
+def grade(m: dict[str, Any], good: str = "PASS", bad: str = "FAIL", two_sided: str | None = None,
+          bar: float = T_BAR) -> str:
     if m["dates"] < sr.MIN_DATES or any(m[p] is None for p in PARTS):
         return "NOT ENOUGH DATA"
     t = m["t"] or 0.0
-    if t >= T_BAR and m["first"] > 0 and m["second"] > 0:
+    if t >= bar and m["first"] > 0 and m["second"] > 0:
         return good
-    if two_sided and t <= -T_BAR and m["first"] < 0 and m["second"] < 0:
+    if two_sided and t <= -bar and m["first"] < 0 and m["second"] < 0:
         return two_sided
     return bad
 
