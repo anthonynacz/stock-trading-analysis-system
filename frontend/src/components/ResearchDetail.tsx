@@ -8,6 +8,7 @@ import { buildDemotionTooltip, detectDemotion } from '../utils/recommendation';
 import { fmtPrice, fmtSigned } from '../utils/format';
 import { ActionBadge, DemotionChip } from './ui/badges';
 import { ConvictionBar } from './ui/ConvictionBar';
+import { ScoreNote } from './ui/ScoreNote';
 import { SignalBullet } from './SignalBullet';
 import { OptionsFlowSection, StatRow, type Sentiment } from './OptionsFlowSection';
 import { SuggestedOptionsList } from './SuggestedOptionsList';
@@ -142,6 +143,7 @@ export default function ResearchDetail({ result, onClose, onReanalyze, analyzing
               Conviction: {result.conviction_score}
             </h4>
             <ConvictionBar score={result.conviction_score} thickness="h-2" />
+            <ScoreNote />
           </div>
         )}
 

@@ -214,6 +214,12 @@ day's average rec. No family of the main ones passes alone; one vote per family 
   already moved) passes alone (+0.073, t 2.2), but short interest fires on few names.
 Do not re-weight signals on this sample; test any new score on recommendations dated after 2026-12-24.
 
+**New score test** (`services/score_v2.py`, `docs/score-v2-test.md`, deploy request `score-v2-report`, read-only): the leads
+above as a fixed rule, judged only on recs from 2026-12-28, at 60 finished rec dates (about 1 April 2027, t >= 2.8) and
+120 (late June 2027, t >= 2.0). It prints no result before a look is due; do not peek with `score-review` on the new
+dates. Until it is done, a change to the options-flow signals, "High Short Interest", "Stock Already Moved", the matching
+rule or the iv_daily capture changes the test's inputs: record it in the doc's change log.
+
 ## Positions marks (`services/pnl.py`)
 
 `mark_option_positions` prices OPEN calls / puts for `/positions/refresh-all`, `/positions/{id}/refresh-price` and the 16:45 ET `pnl_snapshot`: the exact contract's MarketData mid (bid > 0, ask >= bid, spread <= 40% of mid), else its MarketData last trade, else Yahoo's last trade; it stores `price_source` / `price_basis` / `price_as_of`. The snapshot follows `config.PNL_SNAPSHOT_OPTION_MARK` (`"marketdata"` since 2026-12-04, `"yahoo"` = the old last-trade mark): the switch moved the P&L chart once, by the gap between last trade and mid of each open option.
