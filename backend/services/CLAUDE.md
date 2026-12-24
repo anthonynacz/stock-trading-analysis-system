@@ -167,7 +167,7 @@ re-weighting the average does not fix it. One period, the 16:30 run's signals on
 trend signals pointing the wrong way in this period ("Strong 5d Momentum" -83 bp at T+5 against same-day names,
 "Above 50d SMA" -75): not yet examined.
 
-**News event study** (`services/news_event_study.py`, offline; result below: FAIL). Tests the follow-up to the measurement
+**News event study** (`services/news_event_study.py`, offline; result below: inconclusive). Tests the follow-up to the measurement
 above: a small LLM (`MODEL`, Haiku tier) labels each stored article-ticker pair (relevance >= 0.7, one per content hash
 and ticker) with fixed enumerations (event type, subject, direction, materiality, novelty, confidence), and the
 labels are scored with `signal_report`'s machinery. The rules, hypotheses and pass criteria are pre-registered in
@@ -178,14 +178,15 @@ labels are scored with `signal_report`'s machinery. The rules, hypotheses and pa
   reading `plan`; raising it or `MAX_DOLLARS` needs a new approval). Hard caps (`MAX_*`) count the API's own usage across resumes. Prices are an assumption in a constant: verify.
 - **Run:** deploy requests `news-event-plan`, `news-event-study` (detached, resumable, single flight), `news-event-report`
   (`docs/deploy.md`). Prompt text is untrusted data (escaped, delimited; parser accepts only the enumerations).
-- **Measured 2026-12-24** (208,316 pairs, recs 2026-06-26..12-23, $14.88): H1, H2+, H2- and H4 FAIL, so per the
-  pre-registration event-based news is closed for this engine; re-test only as a new version on new data. Numbers:
-  `docs/news-event-study.md` § Result. Do not rebuild the news signal on LLM event labels from this sample.
-
+- **Result: INCONCLUSIVE** (2026-12-24; 208,316 pairs, recs 2026-06-26..12-23, $14.88). H1, H2+, H2- and H4 failed, but
+  the label audit then missed its bar, so this is not evidence against event-based news. A re-test needs a new version
+  on new data with better labels. Numbers: `docs/news-event-study.md` § Result and § Label audit.
 - **Label audit** (`services/news_label_audit.py`, deploy requests `news-label-audit` / `news-label-report`, owner's blind
-  reading `scripts/news-judge.sh`): were the study's labels right? A stronger model relabels 400 pairs, the study's
-  model repeats them, $5 cap. The study only ever checked the FORMAT of its answers; until the audit reports, read its
-  FAIL as provisional. Public log = counts only, never article text.
+  reading `scripts/news-judge.sh`; $5 cap, $1.24 spent): on pairs that counted, the direction agrees with a stronger
+  model in 81% [75, 86] (bar 85%) and with the same model's second run in 76%. Public log = counts only.
+- **Wrong links in the stored history:** 53% of the study's 208,316 strong links (relevance >= 0.7) fail today's matching
+  rule (ON 35,276 of 40,125; BILL, TTD, ET, GPN, FSLR nearly all). They hardly touched the event score (486 of 12,602
+  counted pairs) but were in every FinBERT average, so the 2026-12-18 sentiment measurement above is of a polluted signal.
 
 ## Positions marks (`services/pnl.py`)
 

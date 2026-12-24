@@ -193,3 +193,17 @@ labels, agreement of the study's model with itself, the share of wrong links, an
 **Bar, fixed now:** direction agreement with the referee of at least 85% on the pairs that counted. Below it the result
 above is reported as "labels too unreliable to tell", not as evidence against event-based news. The audit never changes
 the verdicts themselves; a new test needs a new version on new data.
+
+**Audit result (2026-12-24, 400 pairs, $1.24): below the bar, so the study is inconclusive.**
+
+| Agreement of the study's labels with | Direction, counted pairs | Direction, whole | Subject, whole | Event type, whole |
+|---|---|---|---|---|
+| the stronger model | 81% [75%, 86%] | 84% | 76% | 66% |
+| the study's model, second run | 76% | 87% | 77% | 66% |
+
+- The bar (85%) lies inside the interval: a narrow miss, but the bar was fixed first.
+- Sign errors are rare (1 of 400). The study's model mostly missed news: it called 59 pairs neutral that the stronger
+  model called positive (45) or negative (14).
+- The model disagrees with its own second run about as often as with the stronger model: noise, not a different view.
+- Wrong links: 0% of counted pairs, 58% of the others. Today's matching rule drops 110,445 of the 208,316 links.
+- The owner's blind reading is still open.
