@@ -98,6 +98,8 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
     after 2026-12-24 (`docs/score-v2-test.md`). Progress only until 60 rec dates have finished (about 1 April 2027).
   - `cheap-options-test` changes nothing: `python -m quant.cheap_test`, whether buying the options the Volatility page
     calls cheap made money (model prices over the `iv_daily` history, real quotes from the chain snapshots).
+  - `contract-audit` changes nothing: `python -m services.contract_audit`, whether the option contracts attached to
+    recommendations are tradable, fairly priced and worth buying.
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
