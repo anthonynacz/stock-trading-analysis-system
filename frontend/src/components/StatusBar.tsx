@@ -37,13 +37,14 @@ function SystemHealthPill({ status }: { status: SystemStatus | null }) {
   const db = status.db_connected;
   const sched = status.scheduler_running;
 
-  // Aggregate: green if both core systems up, amber if partial, red if both down.
-  const healthy = db && sched;
-  const degraded = (db && !sched) || (!db && sched);
+  // Aggregate: green if both core systems are up and the database backup is recent, red if both are down, else amber.
+  const backupLate = status.backup_late === true;
+  const healthy = db && sched && !backupLate;
+  const degraded = db || sched;
   const tone = healthy
     ? { dot: 'bg-green-500', text: 'text-green-400', label: 'OK' }
     : degraded
-      ? { dot: 'bg-amber-500', text: 'text-amber-400', label: 'DEGRADED' }
+      ? { dot: 'bg-amber-500', text: 'text-amber-400', label: db && sched ? 'BACKUP LATE' : 'DEGRADED' }
       : { dot: 'bg-red-500', text: 'text-red-400', label: 'DOWN' };
 
   // Tooltip rows: aligned label / value pairs. Each row degrades gracefully
@@ -69,6 +70,13 @@ function SystemHealthPill({ status }: { status: SystemStatus | null }) {
       value: sched ? 'running' : 'stopped',
       ok: sched,
     },
+    ...(status.backup_late == null
+      ? []
+      : [{
+          label: 'Backup',
+          value: status.last_backup ? formatRelative(status.last_backup) : 'none',
+          ok: !backupLate,
+        }]),
   ];
 
   return (

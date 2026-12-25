@@ -2,15 +2,18 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|contract-audit|source-audit|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|db-backup-status|db-backup-test|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|contract-audit|source-audit|contract-replay|contract-replay-report|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
-#   all       rebuild backend, radar and frontend whatever changed
+#   all       rebuild backend, radar and frontend whatever changed (and start the backup service)
 #   backend   backend + radar (they share one image)      radar / frontend   that service only
 #   gate      restart the password gate only (gate/Caddyfile, docs/deploy.md); it also restarts with all,
 #             and with auto when gate/ or docker-compose.yml changed. Skipped unless .env enables it.
 #   status    print the deployed commit and the containers; changes nothing
+#   db-backup-status   changes nothing: the database backups' ages and sizes, free disk
+#   db-backup-test   restores the newest backup into a throwaway PostgreSQL inside the backup container (never the
+#             production database) and counts its rows
 #   quant-backfill   no pull, no rebuild: in the running backend container, fill quant_daily_bars (a 10-year
 #             backfill for tickers without bars), score the model, write the forecasts (backend/quant/CLAUDE.md)
 #   quant-audit   changes nothing: in the running backend container, audit quant_daily_bars and print the
@@ -42,6 +45,10 @@
 #             worth it (python -m services.contract_audit); aggregates only
 #   source-audit   changes nothing: are earnings dates, ratings, insider trades, prices and implied vol right, complete and
 #             on time (python -m services.source_audit); asks Yahoo, Finnhub and FMP about 40 names; counts only
+#   contract-replay   spends MarketData credits (at most MAX_CREDITS in services/contract_replay.py): downloads past option
+#             prices for the recommendations' contracts DETACHED in the backend container, to files on the radar backup
+#             volume, never the database; resumable; stops in market hours
+#   contract-replay-report   changes nothing: the download's progress, then the results once it is complete
 #   radar-compare   changes nothing: in the running radar container, print the MarketData-vs-Yahoo option quote
 #             report (python -m radar.source_compare: tickers and aggregate numbers only; backend/radar/CLAUDE.md)
 #   radar-probe   writes nothing: in the running radar container, a few MarketData requests (under 200 credits)
@@ -59,9 +66,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | contract-audit | source-audit | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
+    auto | all | backend | radar | frontend | gate | status | db-backup-status | db-backup-test | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | contract-audit | source-audit | contract-replay | contract-replay-report | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, contract-audit, source-audit, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, db-backup-status, db-backup-test, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, contract-audit, source-audit, contract-replay, contract-replay-report, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
       exit 2
       ;;
   esac
@@ -192,6 +199,26 @@ main() {
     exit 0
   fi
 
+  if [ "$want" = contract-replay ]; then
+    # Same shape as news-label-audit: a plan with its credit limit, a detached and niced run capped in code, one status.
+    echo "contracts: $(git log --oneline -1)"
+    if ! docker compose exec -T backend python -m services.contract_replay plan; then
+      exit 1
+    fi
+    docker compose exec -d backend nice -n 19 python -m services.contract_replay run --log
+    sleep 15
+    docker compose exec -T backend python -m services.contract_replay status || true
+    exit 0
+  fi
+
+  if [ "$want" = contract-replay-report ]; then
+    # Read-only: progress, then aggregates only.
+    echo "contracts: $(git log --oneline -1)"
+    docker compose exec -T backend timeout 660 nice -n 10 python -m services.contract_replay report \
+      || echo "contracts: the replay report failed" >&2
+    exit 0
+  fi
+
   if [ "$want" = radar-compare ]; then
     # Read-only like quant-audit: the source study's report from the running radar container.
     echo "radar: $(git log --oneline -1)"
@@ -234,6 +261,19 @@ main() {
     exit 0
   fi
 
+  if [ "$want" = db-backup-status ]; then
+    docker compose exec -T db-backup bash /scripts/db-backup.sh status || echo "backup: the service is not running" >&2
+    # Host-side copies, if any: names of scheduled jobs that mention a dump or backup, never their content.
+    echo "backup: host cron files that mention one: $(grep -rlEi 'pg_dump|backup|restic|borg' /etc/cron* /var/spool/cron 2> /dev/null | grep -v dpkg | xargs -r -n 1 basename | tr '\n' ' ')"
+    docker compose exec -T db psql -U edgeflow -qAt -c "SELECT 'backup: the database is ' || pg_size_pretty(pg_database_size('edgeflow'))" || true
+    exit 0
+  fi
+
+  if [ "$want" = db-backup-test ]; then
+    docker compose exec -T db-backup bash /scripts/db-backup.sh test || echo "backup: the test restore failed" >&2
+    exit 0
+  fi
+
   # One deploy at a time: a second one waits for the first (up to 10 minutes).
   exec 9> /tmp/edgeflow-deploy.lock
   if ! flock -w 600 9; then
@@ -273,13 +313,13 @@ main() {
 
   local -a services=()
   case "$want" in
-    all) services=(backend radar frontend) ;;
+    all) services=(backend radar frontend db-backup) ;;
     backend) services=(backend radar) ;;
     radar) services=(radar) ;;
     frontend) services=(frontend) ;;
     auto)
       if grep -q '^docker-compose\.yml$' <<< "$changed"; then
-        services=(backend radar frontend)
+        services=(backend radar frontend db-backup)
       else
         if grep -q '^backend/' <<< "$changed"; then services+=(backend radar); fi
         if grep -q '^frontend/' <<< "$changed"; then services+=(frontend); fi
@@ -294,6 +334,14 @@ main() {
   fi
 
   if [ "${#services[@]}" -gt 0 ]; then
+    # A migration changes the database for good: back it up first. No backup, no migration.
+    if grep -q '^backend/alembic/versions/' <<< "$changed"; then
+      docker compose up -d --no-deps db-backup
+      if ! docker compose exec -T db-backup bash /scripts/db-backup.sh run pre-deploy; then
+        echo "deploy: stopped, the backup before the migration failed. Nothing was rebuilt; once it works, request 'all'" >&2
+        exit 1
+      fi
+    fi
     echo "deploy: rebuilding ${services[*]}"
     # A frontend-only rebuild must not touch the backend. The frontend depends on it, so a plain
     # `up --build frontend` rebuilds the backend image too, and its build context (bind-mounted, so it

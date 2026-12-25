@@ -2168,6 +2168,7 @@ async def trigger_discovery(background_tasks: BackgroundTasks):
 @router.get("/status", response_model=SystemStatusResponse)
 async def get_status(db: AsyncSession = Depends(get_db)):
     from services.scheduler import get_scheduler_status, last_refresh
+    from utils.db_backups import backup_status
 
     # Check DB connectivity
     db_connected = True
@@ -2191,6 +2192,8 @@ async def get_status(db: AsyncSession = Depends(get_db)):
         active_watchlist_count=active_count,
         last_refresh=last_refresh,
         version="1.0.0",
+        last_backup=(backup := backup_status())["at"],
+        backup_late=backup["late"],
     )
 
 

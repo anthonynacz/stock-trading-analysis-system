@@ -42,6 +42,8 @@ services:
       # Momentum Radar backups: POST /api/radar/housekeeping runs housekeeping in
       # this container, so it shares the radar worker's backup volume.
       RADAR_BACKUP_DIR: /backups/radar
+      # Read-only: /system/status shows the age of the newest database backup.
+      DB_BACKUP_DIR: /backups/db
     env_file:
       - .env
     depends_on:
@@ -51,6 +53,32 @@ services:
       - ./backend:/app
       - hf_cache:/root/.cache/huggingface
       - radar_backups:/backups/radar
+      - db_backups:/backups/db:ro
+
+  # Nightly database backups (scripts/db-backup.sh; docs/deploy.md § Database backups). Same image as `db`.
+  db-backup:
+    restart: unless-stopped
+    image: postgres:16
+    entrypoint: ["bash", "/scripts/db-backup.sh"]
+    command: ["serve"]
+    init: true
+    environment:
+      PGHOST: db
+      PGUSER: edgeflow
+      PGDATABASE: edgeflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "/scripts/db-backup.sh", "healthy"]
+      interval: 5m
+      timeout: 10s
+      start_period: 15m
+    volumes:
+      - ./scripts:/scripts:ro
+      - db_backups:/backups/db
+    mem_limit: 512m
 
   # Momentum Radar worker (backend/radar/worker.py): scans every 5 minutes in the
   # NYSE session, nightly housekeeping, Discord entry alerts. Same image as the
@@ -103,4 +131,5 @@ volumes:
   pgdata:
   hf_cache:
   radar_backups:
+  db_backups:
   gate_data:
