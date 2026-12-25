@@ -228,6 +228,13 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   contracts were picked outside market hours; of 88 with a quote that day the stored premium was below the bid in 32% and
   above the ask in 24%. A 20% stop: the spread uses a quarter of it, a 1.5% stock move the rest (62% chance within a
   day). Returns: 38 trades on 9 days, not enough data (held 10 sessions -15%, with the stop -43%, all 38 stopped).
+- **Contract replay** (`services/contract_replay.py`; deploy requests `contract-replay` = the download, spends MarketData
+  credits up to `MAX_CREDITS`, and `contract-replay-report`): past recs (up to 2026-12-24) replayed on MarketData's
+  end-of-day option history: stored contracts, today's rules, longer / deeper contracts, exits and 20 / 30 / 40% stops.
+  Rules in its docstring. Files in `/backups/radar/contract-replay`, never the database; resumable; refuses market hours;
+  no results before the download is complete. One quote a session: it says nothing about same-day trades.
+  MarketData history facts (Trader plan, read 2026-12-25): from 2010, 1 credit per 1,000 quotes, row = 16:00 ET close,
+  open interest = the prior session's, 404 = no data (free), asking for `columns` drops the `s` field.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,

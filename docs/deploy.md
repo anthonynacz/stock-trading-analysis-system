@@ -100,6 +100,10 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
     calls cheap made money (model prices over the `iv_daily` history, real quotes from the chain snapshots).
   - `contract-audit` changes nothing: `python -m services.contract_audit`, whether the option contracts attached to
     recommendations are tradable, fairly priced and worth buying.
+  - `contract-replay` starts `python -m services.contract_replay run` **detached** in the backend container: it downloads
+    past option prices for the recommendations' contracts (MarketData credits, hard limit in the code), to files on the
+    radar backup volume, never the database. Outside market hours only; starting it again resumes, also after a deploy.
+  - `contract-replay-report` changes nothing: the download's progress, then its results. Aggregates only.
   - `source-audit` changes nothing: `python -m services.source_audit`, whether earnings dates, ratings, insider trades,
     prices and implied vol are right, complete and on time (stored rows, and ~40 names asked live).
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
