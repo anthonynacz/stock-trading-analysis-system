@@ -55,7 +55,7 @@ export function StatRow({ label, value, mono, sentiment }: {
 
 export type OptionsFlowData = Pick<
   OptionsSnapshot,
-  'iv_score' | 'put_call_ratio' | 'total_call_volume' | 'total_put_volume' | 'unusual_activity' | 'unusual_activity_detail'
+  'iv_score' | 'put_call_ratio' | 'total_call_volume' | 'total_put_volume' | 'unusual_activity' | 'unusual_activity_detail' | 'volume_today_share'
 >;
 
 /** Options Flow block shared by TickerDetail (OptionsSnapshot) and ResearchDetail (options_data). */
@@ -72,6 +72,11 @@ export function OptionsFlowSection({ data }: { data: OptionsFlowData }) {
           <IvScoreBadge score={data.iv_score} />
         </div>
       </div>
+      {data.volume_today_share != null && data.volume_today_share < 0.5 && (
+        <p className="text-[11px] text-amber-400">
+          Volumes below are {data.volume_today_share < 0.1 ? '' : 'mostly '}the previous session's: read before today's trading had built up.
+        </p>
+      )}
       {data.put_call_ratio != null && (
         <StatRow
           label="Put/Call Ratio"

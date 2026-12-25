@@ -341,6 +341,34 @@ export interface OptionsSnapshot {
   unusual_activity: boolean;
   unusual_activity_detail: string | null;
   iv_score?: IvScore | null;
+  /** Share (0-1) of the volume from contracts traded that day; low = the previous session's volume. */
+  volume_today_share?: number | null;
+}
+
+export interface AnalystRatingRow {
+  id: number;
+  analyst_firm: string;
+  rating_type: string | null;
+  previous_rating: string | null;
+  new_rating: string | null;
+  previous_pt: number | null;
+  new_pt: number | null;
+  firm_tier: number | null;
+  published_at: string;
+}
+
+/** GET /analysts/{ticker}: context; Yahoo targets and FMP insider trades are never scored. */
+export interface AnalystInsider {
+  ticker: string;
+  ratings: AnalystRatingRow[];
+  insiders: {
+    days: number;
+    buyers: number;
+    sellers: number;
+    bought: number;
+    sold: number;
+    latest: { date: string; name: string; title: string; side: 'BUY' | 'SELL'; value: number | null }[];
+  } | null;
 }
 
 export interface SystemStatus {

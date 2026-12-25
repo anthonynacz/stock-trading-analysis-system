@@ -12,8 +12,10 @@ import time
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
+import pandas as pd
 import yfinance as yf
 
 from config import settings
@@ -55,6 +57,64 @@ def window_expirations(expirations: Any, mode: str, today: date) -> list[str]:
     dated.sort()
     inside = [e for d, e in dated if lo <= d <= hi]
     return inside or [e for d, e in dated if hi < d <= hi + 21][:1]
+
+
+def insider_side(code: Any) -> str | None:
+    """"BUY" / "SELL" for an open-market trade, else None (awards, exercises, gifts, tax withholding). FMP writes the
+    SEC code with a word ("P-Purchase", "S-Sale", "S-Sale+OE"), Finnhub the bare letter."""
+    letter = str(code or "").strip().upper().split("-", 1)[0]
+    return {"P": "BUY", "S": "SELL"}.get(letter)
+
+
+def _epoch_or_text(v: Any) -> Any:
+    """Finnhub's gradeTime is epoch seconds: ISO text, like the other providers."""
+    if isinstance(v, (int, float)) and v > 0:
+        return datetime.fromtimestamp(v, timezone.utc).isoformat()
+    return v or ""
+
+
+def parse_rating_history(ticker: str, df: Any, since: datetime) -> list[dict]:
+    """Rows of yfinance's upgrades_downgrades (index GradeDate, naive UTC) from `since` on, newest first."""
+    if df is None or getattr(df, "empty", True):
+        return []
+
+    def target(v: Any) -> float | None:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return f if math.isfinite(f) and f > 0 else None         # Yahoo sends 0 for "none"
+    out = []
+    for at, row in df.iterrows():
+        try:
+            when = at.to_pydatetime()
+        except AttributeError:
+            continue
+        when = when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when
+        firm = str(row.get("Firm") or "").strip()
+        if when < since or not firm:
+            continue
+        out.append({"ticker": ticker, "firm": firm, "analyst_name": "", "action": str(row.get("Action") or ""),
+                    "previous_rating": str(row.get("FromGrade") or ""), "new_rating": str(row.get("ToGrade") or ""),
+                    "previous_pt": target(row.get("priorPriceTarget")), "new_pt": target(row.get("currentPriceTarget")),
+                    "published_at": when, "source": "yahoo"})
+    return sorted(out, key=lambda r: r["published_at"], reverse=True)
+
+
+def volume_today_share(frames: list, today: date) -> float | None:
+    """Share of the volume in these option tables from contracts that traded `today` (New York date).
+
+    Yahoo keeps a contract's last volume until it trades again, so before the open and in the first minutes the
+    column is the previous session's. None when nothing can be said."""
+    total = fresh = 0.0
+    for df in frames:
+        if df is None or "lastTradeDate" not in getattr(df, "columns", ()):
+            return None
+        vol = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
+        day = pd.to_datetime(df["lastTradeDate"], utc=True, errors="coerce").dt.tz_convert("America/New_York").dt.date
+        total += float(vol.sum())
+        fresh += float(vol[day == today].sum())
+    return round(fresh / total, 3) if total else None
 
 
 class DataSourceClient:
@@ -550,8 +610,10 @@ class DataSourceClient:
         """Fetch recent analyst rating changes.
 
         Primary: FMP ``/api/v3/upgrades-downgrades``.
-        Fallback 1: Finnhub ``/stock/upgrade-downgrade``.
-        Fallback 2: yfinance ``Ticker.recommendations``.
+        Fallback: Finnhub ``/stock/upgrade-downgrade``.
+        These are the ratings the score reads. Yahoo's history (with price targets) is ``get_rating_history``.
+        (Until 2026-12-25 a second fallback read yfinance's ``recommendations``: monthly analyst counts, stored as
+        ratings without a firm, dated at the moment they were fetched.)
         """
         cache_key = f"analyst_ratings:{ticker}:{since_hours}"
         cached = self._get_cached(cache_key)
@@ -563,9 +625,7 @@ class DataSourceClient:
         if not results:
             results = self._get_ratings_finnhub(ticker)
 
-        if not results and ticker:
-            results = self._get_ratings_yfinance(ticker)
-
+        results = [r for r in results if (r["firm"] or "").strip() and r["published_at"]]
         self._set_cached(cache_key, results, TTL_ANALYST_RATINGS)
         return results
 
@@ -591,6 +651,7 @@ class DataSourceClient:
                         "previous_pt": None,
                         "new_pt": None,
                         "published_at": item.get("date", ""),
+                        "source": "fmp",
                     }
                 )
             return results
@@ -623,7 +684,8 @@ class DataSourceClient:
                         "new_rating": item.get("toGrade", ""),
                         "previous_pt": None,
                         "new_pt": None,
-                        "published_at": item.get("gradeTime", ""),
+                        "published_at": _epoch_or_text(item.get("gradeTime", "")),
+                        "source": "finnhub",
                     }
                 )
             return results
@@ -632,34 +694,23 @@ class DataSourceClient:
             logger.exception("Finnhub ratings fetch failed for %s", ticker)
             return []
 
-    def _get_ratings_yfinance(self, ticker: str) -> list[dict]:
-        """Fallback: fetch recommendations from yfinance."""
+    def get_rating_history(self, ticker: str, days: int = 90) -> list[dict]:
+        """Yahoo's upgrade / downgrade history: firm, grades, price targets and the publication time (UTC).
+
+        Shown to the user, never scored (services/analyst_tracker.py). [] on any failure."""
+        cache_key = f"rating_history:{ticker}:{days}"
+        cached = self._get_cached(cache_key)
+        if cached is not None:
+            return cached
         try:
             self._wait_for_rate_limit("yfinance")
-            recs = yf.Ticker(ticker).recommendations
-            if recs is None or recs.empty:
-                return []
-
-            results: list[dict] = []
-            for _, row in recs.tail(20).iterrows():
-                results.append(
-                    {
-                        "ticker": ticker,
-                        "firm": row.get("Firm", ""),
-                        "analyst_name": "",
-                        "action": row.get("Action", row.get("To Grade", "")),
-                        "previous_rating": row.get("From Grade", ""),
-                        "new_rating": row.get("To Grade", ""),
-                        "previous_pt": None,
-                        "new_pt": None,
-                        "published_at": str(row.name) if hasattr(row, "name") else "",
-                    }
-                )
-            return results
-
-        except Exception:
-            logger.exception("yfinance ratings fetch failed for %s", ticker)
+            df = yf.Ticker(ticker).upgrades_downgrades
+        except Exception as e:  # noqa: BLE001 - funds and new listings have none; Yahoo may refuse
+            logger.info("Yahoo rating history unavailable for %s: %s", ticker, type(e).__name__)
             return []
+        results = parse_rating_history(ticker, df, datetime.now(timezone.utc) - timedelta(days=days))
+        self._set_cached(cache_key, results, TTL_ANALYST_RATINGS)
+        return results
 
     # ------------------------------------------------------------------ #
 
@@ -714,10 +765,12 @@ class DataSourceClient:
             else:
                 selected = list(expirations[:4])
             chains: dict[str, dict[str, list[dict]]] = {}
+            tables: list = []
 
             for exp in selected:
                 self._wait_for_rate_limit("yfinance")
                 chain = yticker.option_chain(exp)
+                tables += [chain.calls, chain.puts]
 
                 def _rows(df) -> list[dict]:  # noqa: ANN001
                     cols = [
@@ -746,6 +799,7 @@ class DataSourceClient:
                 "current_price": price,
                 "expirations": list(expirations),
                 "chains": chains,
+                "volume_today_share": volume_today_share(tables, datetime.now(ZoneInfo("America/New_York")).date()),
             }
 
             self._set_cached(cache_key, result, TTL_OPTIONS_CHAIN)
@@ -1142,7 +1196,7 @@ class DataSourceClient:
                 value = None
                 if shares is not None and price is not None:
                     try:
-                        value = float(shares) * float(price)
+                        value = abs(float(shares)) * float(price)
                     except (TypeError, ValueError):
                         pass
 
@@ -1151,9 +1205,11 @@ class DataSourceClient:
                         "name": item.get("reportingName", ""),
                         "title": item.get("typeOfOwner", ""),
                         "transaction_type": item.get("transactionType", ""),
+                        "side": insider_side(item.get("transactionType")),
                         "shares": shares,
                         "value": value,
                         "date": item.get("transactionDate", ""),
+                        "source": "fmp",
                     }
                 )
             return results
@@ -1173,24 +1229,27 @@ class DataSourceClient:
 
             results: list[dict] = []
             for item in data:
-                shares = item.get("share")
+                # `share` is what the insider holds after the trade; `change` is the trade itself (negative = sold).
+                shares = item.get("change")
                 price = item.get("transactionPrice")
                 # Compute total value = shares * unit price
                 value = None
                 if shares is not None and price is not None:
                     try:
-                        value = float(shares) * float(price)
+                        value = abs(float(shares)) * float(price)
                     except (TypeError, ValueError):
                         pass
 
                 results.append(
                     {
                         "name": item.get("name", ""),
-                        "title": item.get("filingDate", ""),
+                        "title": "",
                         "transaction_type": item.get("transactionCode", ""),
+                        "side": insider_side(item.get("transactionCode")),
                         "shares": shares,
                         "value": value,
                         "date": item.get("transactionDate", ""),
+                        "source": "finnhub",
                     }
                 )
             return results

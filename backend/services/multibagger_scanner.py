@@ -25,6 +25,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import AnalystRating, MultibaggerSnapshot, MultibaggerUniverse
+from services.analyst_tracker import scored_only
 from utils.data_sources import DataSourceClient
 
 logger = logging.getLogger(__name__)
@@ -210,6 +211,7 @@ class MultibaggerScanner:
             select(AnalystRating).where(
                 AnalystRating.ticker == ticker,
                 AnalystRating.published_at >= cutoff,
+                scored_only(),
             )
         )
         rows = result.scalars().all()

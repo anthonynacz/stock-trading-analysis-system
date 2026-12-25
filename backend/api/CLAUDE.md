@@ -23,6 +23,7 @@ GET  /api/news/breaking                # Material headlines (intraday materialit
 GET  /api/catalysts                    # Upcoming earnings (14 days) with fiscal quarter + EPS
 GET  /api/reports/daily                # Download PDF daily report; ?date= (default today)
 GET  /api/options/watchlist/strikes     # Strike recs for all watchlist tickers; ?budget=; per-ticker quote_source (MarketData cached only)
+GET  /api/analysts/{ticker}            # Rating / price-target changes and open-market insider trades, 90 days (context for the page)
 GET  /api/options/{ticker}             # Latest options snapshot (incl. iv_score, the IV cost score object)
 GET  /api/options/{ticker}/iv-history  # Clean daily IV30 / HV20 from iv_daily, percent, oldest first; ?days=
 GET  /api/options/{ticker}/strikes     # Strike rec for one risk level; ?risk=&budget=; + quote_source (MarketData-first)

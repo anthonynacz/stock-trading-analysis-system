@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -15,6 +16,51 @@ from utils.data_sources import DataSourceClient
 from utils.scoring import calculate_impact_score, classify_rating_type, get_firm_tier
 
 logger = logging.getLogger(__name__)
+
+
+def scored_only():
+    """The rows a score may read. Yahoo's (price targets, more firms) are shown only, until a test on new dates says
+    they predict something: every score reader of `analyst_ratings` uses this condition."""
+    return AnalystRating.source.is_distinct_from("yahoo")
+
+
+def _firm_key(name: str) -> str:
+    words = re.sub(r"[^a-z0-9 ]", "", (name or "").lower()).split()
+    return words[0] if words else ""
+
+
+def merge_for_display(rows: list[AnalystRating], limit: int = 12) -> list[AnalystRating]:
+    """Yahoo's rows plus the feed rows it lacks (same firm within a day), newest first, no row without a firm."""
+    named = [r for r in rows if (r.analyst_firm or "").strip()]
+    yahoo = [r for r in named if r.source == "yahoo"]
+    rest = [r for r in named if r.source != "yahoo" and not any(
+        _firm_key(y.analyst_firm) == _firm_key(r.analyst_firm)
+        and abs((y.published_at - r.published_at).total_seconds()) <= 36 * 3600 for y in yahoo)]
+    return sorted(yahoo + rest, key=lambda r: r.published_at, reverse=True)[:limit]
+
+
+def insider_summary(trades: list[dict] | None, today: date, days: int = 90) -> dict | None:
+    """Open-market purchases and sales of the last `days` (awards, exercises and gifts left out); None = no answer."""
+    if trades is None:
+        return None
+    kept = []
+    for t in trades:
+        try:
+            day = date.fromisoformat(str(t.get("date") or "")[:10])
+        except ValueError:
+            continue
+        if t.get("side") in ("BUY", "SELL") and 0 <= (today - day).days <= days:
+            kept.append({"date": day, "name": str(t.get("name") or "").strip(), "title": str(t.get("title") or "").strip(),
+                         "side": t["side"], "value": abs(t["value"]) if t.get("value") else None})
+    kept.sort(key=lambda t: t["date"], reverse=True)
+
+    def total(side: str) -> float:
+        return sum(t["value"] or 0 for t in kept if t["side"] == side)
+
+    def people(side: str) -> int:
+        return len({t["name"].lower() for t in kept if t["side"] == side})
+    return {"days": days, "buyers": people("BUY"), "sellers": people("SELL"), "bought": total("BUY"), "sold": total("SELL"),
+            "latest": kept[:5]}
 
 
 class AnalystTracker:
@@ -45,7 +91,9 @@ class AnalystTracker:
                 logger.exception("Failed to fetch ratings for %s", ticker)
                 continue
 
-            for raw in raw_ratings:
+            history: list[dict] = await loop.run_in_executor(None, self._data_client.get_rating_history, ticker)
+
+            for raw in [*raw_ratings, *history]:
                 try:
                     rating_obj = await self._process_rating(raw)
                     if rating_obj is not None:
@@ -87,12 +135,18 @@ class AnalystTracker:
         else:
             published_at = datetime.now(tz=timezone.utc)
 
+        if published_at.tzinfo is None:
+            published_at = published_at.replace(tzinfo=timezone.utc)
+        source = raw.get("source")
+        same_origin = AnalystRating.source == "yahoo" if source == "yahoo" else scored_only()
+
         # Deduplicate: same ticker + firm + published_at already in DB?
         existing = await self._session.execute(
             select(AnalystRating.id).where(
                 AnalystRating.ticker == ticker,
                 AnalystRating.analyst_firm == firm,
                 AnalystRating.published_at == published_at,
+                same_origin,
             ).limit(1)
         )
         if existing.scalar_one_or_none() is not None:
@@ -127,6 +181,7 @@ class AnalystTracker:
             firm_tier=firm_tier,
             published_at=published_at,
             impact_score=Decimal(str(round(impact_score, 2))),
+            source=source,
         )
         self._session.add(obj)
         return obj
@@ -138,14 +193,14 @@ class AnalystTracker:
     async def get_recent_ratings(
         self, ticker: str | None = None, hours: int = 48
     ) -> list[AnalystRating]:
-        """Return ratings from the last *hours*, optionally filtered by ticker.
+        """Return the scored ratings of the last *hours*, optionally filtered by ticker.
 
         Results are ordered by ``published_at`` descending.
         """
         cutoff = datetime.now(tz=timezone.utc) - timedelta(hours=hours)
         stmt = (
             select(AnalystRating)
-            .where(AnalystRating.published_at >= cutoff)
+            .where(AnalystRating.published_at >= cutoff, scored_only())
             .order_by(AnalystRating.published_at.desc())
         )
         if ticker is not None:
@@ -162,6 +217,7 @@ class AnalystTracker:
             .where(
                 AnalystRating.published_at >= cutoff,
                 AnalystRating.rating_type == "TIER_CHANGE",
+                scored_only(),
             )
             .order_by(AnalystRating.published_at.desc())
         )

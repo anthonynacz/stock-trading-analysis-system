@@ -43,6 +43,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from services import signal_report as sr
+from utils.data_sources import insider_side
 
 SAMPLE = 40
 MIN_N = 30
@@ -135,8 +136,9 @@ def stored_checks(engine, today: date, T: Tally, info: dict) -> dict[str, Any]:
         earn: dict[str, list] = defaultdict(list)
         for t, d, tm, act in c.execute(select(E.ticker, E.earnings_date, E.earnings_time, E.actual_eps)):
             earn[t].append((d, tm, act is not None))
-        ratings = [(t, f or "", k, sr._utc(p), sr._utc(dt), pt is not None) for t, f, k, p, dt, pt in c.execute(
-            select(A.ticker, A.analyst_firm, A.rating_type, A.published_at, A.detected_at, A.new_pt)
+        ratings = [(t, f or "", k if src != "yahoo" else "SHOWN", sr._utc(p), sr._utc(dt), pt is not None)
+                   for t, f, k, p, dt, pt, src in c.execute(
+            select(A.ticker, A.analyst_firm, A.rating_type, A.published_at, A.detected_at, A.new_pt, A.source)
             .where(A.published_at >= start))]
         recs = [(t, d, float(p) if p else None, s) for t, d, p, s in c.execute(
             select(R.ticker, R.recommendation_date, R.current_price, R.signals).where(R.recommendation_date >= since))]
@@ -278,7 +280,7 @@ def live_checks(live: dict[str, dict[str, dict]], st: dict[str, Any], today: dat
                 T.add("R1", any(same_firm(firm, r[1]) and abs((r[3].date() - d).days) <= 3 for r in by_name[t]))
         for kind in fm.get(t, {}).get("insider", []):
             if kind.upper().startswith(("P", "S")):
-                T.add("I1", kind.upper() in ("P", "S"))
+                T.add("I1", insider_side(kind) is not None)
                 info[f"FMP insider label '{kind[:20]}'"] += 1
         for d, px in y.get(t, {}).get("closes", {}).items():
             b = st["bars"].get((t, d))

@@ -160,5 +160,5 @@ def test_rules_read_the_score():
         "LOW", "MID", "MID", "HIGH", "HIGH"]                     # the number, not the event-floored label
     assert iv_bucket_for(None) == "MID"
 
-    assert "debit spread" in OptionsAnalyzer._build_rationale("CALL_DEBIT_SPREAD", 65, None, 30, "BULLISH")
-    assert "unknown" in OptionsAnalyzer._build_rationale("NAKED_CALL", None, None, 30, "BULLISH")
+    assert "pricey" in OptionsAnalyzer._build_rationale(65, None, 30, "BULLISH")
+    assert "unknown" in OptionsAnalyzer._build_rationale(None, None, 30, "BULLISH")

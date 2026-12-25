@@ -52,4 +52,9 @@ Changes to the inputs during the test (options-flow signals, short interest, sto
 capture): none so far.
 
 Not an input, listed because it changes the live score that test D compares against: moved earnings dates are removed
-(`services/earnings_calendar.py`, written 2026-12-25, in force from its deploy).
+(`services/earnings_calendar.py`, written 2026-12-25, in force from its deploy). Ratings without a firm or a real date
+are no longer stored, and a Finnhub insider trade is sized by the trade, not by the holding left after it (written
+2026-12-25, in force from their deploy). Yahoo's rating history and FMP's insider trades are shown and add no points.
+
+Known property of an input, kept as it was: the options-flow points of the 10:00 run mostly use the previous session's
+volume. Since 2026-12-25 the signal text says so; the points did not change.
