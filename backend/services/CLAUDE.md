@@ -234,6 +234,12 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   end-of-day option history: stored contracts, today's rules, longer / deeper contracts, exits and 20 / 30 / 40% stops.
   Rules in its docstring. Files in `/backups/radar/contract-replay`, never the database; resumable; refuses market hours;
   no results before the download is complete. One quote a session: it says nothing about same-day trades.
+  **Result 2026-12-25** (5,099 credits; April to December 2026; bought at the ask, sold at the bid, before commissions):
+  no test passed. After 10 sessions: stored contracts -14.6% a trade (1,398; 30% win), today's rules -15.2% (584; 31%),
+  45-75 days -8.1%, delta 0.70 -12.8%, the opposite side -9.2%. Averaged per entry day (the test): stored -0.1%
+  [-17.9, +15.0], rules -4.6% [-22.6, +7.8]; longer, deeper, exit timing and direction NOT SHOWN. Stops NOT SHOWN: a 20%
+  stop closes 95% of trades, 84% of those that would have won; per day -2.6% (closing prices), -5.2% (intraday estimate)
+  against no stop. Do not quote any of these variants as better than another.
   MarketData history facts (Trader plan, read 2026-12-25): from 2010, 1 credit per 1,000 quotes, row = 16:00 ET close,
   open interest = the prior session's, 404 = no data (free), asking for `columns` drops the `s` field.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
