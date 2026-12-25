@@ -241,12 +241,14 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
   IV 15:00 vs 15:40 93%. Failed:
   - Earnings: 23% of past stored dates never happened (a moved date leaves its old row) and `get_catalyst_window` takes the
-    earliest row: 4 of 40 next dates wrong, all too early. Fixed in code 2026-12-25 (item 3 above); re-run
-    `source-audit` after a deploy and an earnings phase.
+    earliest row: 4 of 40 next dates wrong, all too early. Fixed 2026-12-25
+    (item 3 above); after one earnings phase E1 95% of 40 (2 now too late: watch), E2 84.8% of 830 (names no longer
+    watched or held are not refreshed).
   - Ratings: no fetcher filled price targets (0%) and 53% of rows had no firm or the detection time as their date (the
     old Yahoo summary fallback, removed 2026-12-25; targets now come from Yahoo's history, display only). Only
     41% of upgrades / downgrades were still inside the old 48-hour window at a run (Friday's gone on Monday, late feeds);
-    replaced 2026-12-25 by `is_recent`. Re-run `source-audit` after a week: R4 and its days-late counts.
+    replaced 2026-12-25 by `is_recent`. 101 of 172 were first seen 2 or more days after their date; the new rule
+    catches all 172.
   - Insider: FMP sends "P-Purchase" / "S-Sale", the engine tested for "P" / "S": 0 of 147 recognised. Now read by
     `data_sources.insider_side` and shown, but FMP trades add **no points** until a test supports them
     (`_check_insider_activity` skips `source == "fmp"`). Finnhub trades still score; their size is now `change`, not
@@ -254,8 +256,8 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   - Options: 66% of 09:35 volume readings repeat the previous close, so the 10:00 run's flow signals are yesterday's.
     Since 2026-12-25 `options_snapshots.volume_today_share` measures it (contracts last traded that day) and the page and
     signal text say "previous session's" below 0.5; the points are unchanged (an input of `docs/score-v2-test.md`);
-    85% of recommended names have an IV reading that day (the 15:00 run missed both half days of the 20 sessions; 12:00 run
-    and second try added 2026-12-25).
+    85% of recommended names have an IV reading that day (120 of the 178 gaps are the two half days, which the
+    15:00 run missed; 12:00 run and second try added 2026-12-25).
 
 ## Positions marks (`services/pnl.py`)
 
