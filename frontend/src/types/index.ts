@@ -87,6 +87,15 @@ export interface SuggestedOption {
   strategy_rationale: string | null;
   days_to_expiry: number | null;
   breakeven_price: number | null;
+  /** The quote behind premium_estimate; absent on contracts stored before it was recorded. */
+  bid?: number | null;
+  ask?: number | null;
+  /** "mid" of a real bid / ask, or "last" = last trade only, which can be out of date. */
+  price_basis?: 'mid' | 'last' | null;
+  quote_source?: 'marketdata' | 'yahoo' | null;
+  quote_at?: string | null;
+  /** Set when the company reports earnings before the expiry. */
+  earnings_date?: string | null;
 }
 
 export interface Recommendation {
@@ -672,7 +681,9 @@ export type HealthSeverity = 'info' | 'warn' | 'critical';
 
 /** Position-aware overlay flag computed server-side on every read (empty for CLOSED positions). */
 export interface PositionHealthFlag {
-  code: 'EXPIRED' | 'DTE_WARNING' | 'STOP_BREACH' | 'TARGET_HIT' | 'SIGNAL_CONFLICT' | 'CONVICTION_DROP';
+  code:
+    | 'EXPIRED' | 'DTE_WARNING' | 'STOP_BREACH' | 'TARGET_HIT' | 'SIGNAL_CONFLICT' | 'CONVICTION_DROP'
+    | 'EXIT_LIMIT' | 'EARNINGS_BEFORE_EXPIRY';
   severity: HealthSeverity;
   message: string;
 }
@@ -702,6 +713,9 @@ export interface Position {
   recommendation: Recommendation | null;
   recommendation_id: number | null;
   health_flags: PositionHealthFlag[];
+  /** Exit alerts (open options only): best price seen, and the price at which the alert is sent. */
+  best_price?: number | null;
+  exit_level?: number | null;
   notes: string | null;
   /** How an option's current_price was marked: MarketData mid / last, Yahoo last trade, or a manual price. */
   price_source?: 'marketdata' | 'yahoo' | 'manual' | null;
@@ -1556,7 +1570,8 @@ export interface OnDemandFeed {
   day: {
     credits_used: number;
     requests: number;
-    /** Credits by menu: options_lab, strikes, watchlist_strikes, research, positions, pnl_snapshot. */
+    /** Credits by menu: options_lab, strikes, watchlist_strikes, research, positions, pnl_snapshot,
+     *  exit_watch, engine_contracts. */
     by_consumer: Record<string, number>;
     served: Record<string, { marketdata?: number; yahoo?: number }>;
     fallbacks: Record<string, number>;

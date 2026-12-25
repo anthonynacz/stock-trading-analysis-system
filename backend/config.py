@@ -209,7 +209,8 @@ TIER2_FIRMS = {
 
 # MarketData.app for the on-demand option menus (utils/marketdata_options.py): Options Lab, the strike
 # recommender, Research's suggested contracts and the positions marks. Opt-in per call; off without
-# MARKETDATA_TOKEN; every failure falls back to Yahoo for that call. Scheduled jobs never use it.
+# MARKETDATA_TOKEN; every failure falls back to Yahoo for that call. Scheduled jobs use
+# it for contract prices only (suggested contracts, position marks), never for anything that is scored.
 # Account: Trader plan, 100,000 credits a day shared with the radar (radar/config.py MARKETDATA daily_cap
 # 60,000), reset 09:30 ET. Live chain / quote = 1 credit per contract; mode=cached = 1 credit per request.
 MARKETDATA_ONDEMAND: dict = {
@@ -222,7 +223,9 @@ MARKETDATA_ONDEMAND: dict = {
     "daily_allowance": 30_000,
     "account_reserve": 2_000,
     "live_min_left": 1_000,        # a live read (up to ~1,000 credits) only with at least this much left
-    "cached_only": ("watchlist_strikes",),   # up to 60 tickers in one call: a cache miss goes to Yahoo
+    # Many tickers in one go: a cache miss goes to Yahoo. "engine_contracts" = the scheduled recommendations'
+    # suggested contracts (1 credit a name, ~25 names twice a day); their conviction is still scored on Yahoo.
+    "cached_only": ("watchlist_strikes", "engine_contracts"),
     # Live read on a cache miss: the mode's expiries (one request each), strikes whose |delta| is within
     # delta_band (both sides), at most strike_limit strikes per expiry; iv30 needs the at-the-money pair only.
     "delta_band": ".05-.95",

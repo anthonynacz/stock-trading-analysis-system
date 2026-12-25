@@ -126,7 +126,7 @@ const REC_NUMERIC = [
   'current_price', 'target_price', 'stop_loss_price',
 ];
 const OPT_NUMERIC = [
-  'strike', 'premium_estimate', 'delta_estimate', 'breakeven_price',
+  'strike', 'premium_estimate', 'delta_estimate', 'breakeven_price', 'bid', 'ask',
 ];
 const OPTIONS_SNAPSHOT_NUMERIC = [
   'stock_price', 'iv_rank', 'iv_percentile', 'put_call_ratio',

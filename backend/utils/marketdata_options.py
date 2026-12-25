@@ -110,6 +110,9 @@ def select_expiries(expirations: list[str], mode: str, today: date) -> list[str]
         return spread_expirations(expirations, today)
     if mode == "iv30":
         return pick_iv_expiries(expirations, today)
+    if mode.startswith("dte:"):
+        from utils.data_sources import window_expirations
+        return window_expirations(expirations, mode, today)
     return list(expirations[:4])
 
 

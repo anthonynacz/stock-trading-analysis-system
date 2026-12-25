@@ -609,6 +609,15 @@ class SuggestedOption(Base):
     strategy_rationale: Mapped[Optional[str]] = mapped_column(Text)
     days_to_expiry: Mapped[Optional[int]] = mapped_column(Integer)
     breakeven_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))
+    # The quote behind premium_estimate (added by b6d1f3a8c524): price_basis "mid" (two-sided quote) or "last"
+    # (last trade only), quote_at its time, earnings_date the next report when it falls before the expiry.
+    # All null on rows written before.
+    bid: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))
+    ask: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))
+    price_basis: Mapped[Optional[str]] = mapped_column(String(10))
+    quote_source: Mapped[Optional[str]] = mapped_column(String(20))
+    quote_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    earnings_date: Mapped[Optional[date]] = mapped_column(Date)
 
     recommendation: Mapped["Recommendation"] = relationship(back_populates="suggested_options")
 
@@ -808,6 +817,10 @@ class Position(Base):
     price_source: Mapped[Optional[str]] = mapped_column(String(20))
     price_basis: Mapped[Optional[str]] = mapped_column(String(10))
     price_as_of: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # Highest option price seen by the exit watch since it started following the position (services/exit_watch.py,
+    # added by b6d1f3a8c524). Null until the first check; the price paid is the floor.
+    peak_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2))
+    peak_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 # ── Multi-bagger scanner (positional, 3-12mo horizon) ──────────────────────

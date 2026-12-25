@@ -25,7 +25,7 @@ from db.models import (
     UniverseStock,
 )
 from services.analyst_tracker import AnalystTracker
-from services.earnings_calendar import EarningsCalendarService
+from services.earnings_calendar import EarningsCalendarService, next_earnings, report_before_expiry
 from services.iv_collector import iv30_change
 from services.news_scanner import NewsScanner
 from services.options_analyzer import OptionsAnalyzer
@@ -53,6 +53,26 @@ IV_CHANGE_DAYS = (4, 8)
 def _iv_cost(options_snapshot: Any) -> int | None:
     """The snapshot's IV cost score (utils/iv_score.py), None without a clean IV reading."""
     return ((getattr(options_snapshot, "iv_score", None) or {}).get("score")) if options_snapshot else None
+
+
+_OPTION_FIELDS = ("contract_type", "strike", "expiry", "premium_estimate", "bid", "ask", "price_basis", "quote_source",
+                  "quote_at", "earnings_date", "delta_estimate", "strategy", "strategy_rationale", "days_to_expiry",
+                  "breakeven_price")
+
+
+def _option_rows(recommendation_id: int, contracts: list[dict]) -> list[SuggestedOption]:
+    return [SuggestedOption(recommendation_id=recommendation_id, **{f: c.get(f) for f in _OPTION_FIELDS})
+            for c in contracts]
+
+
+def choose_contracts(new: list[dict], old: list[dict], action: str, today: date) -> list[dict]:
+    """Contracts priced on a real two-sided quote win. A later run without one (after hours, a feed problem) keeps
+    the day's earlier quoted contracts when the direction is the same, instead of replacing them with last trades."""
+    if any(c.get("price_basis") == "mid" for c in new):
+        return new
+    side = {"BUY": "CALL", "STRONG_BUY": "CALL", "SELL": "PUT", "STRONG_SELL": "PUT"}.get(action)
+    kept = [c for c in old if c["contract_type"] == side and c.get("price_basis") == "mid" and c["expiry"] > today]
+    return kept or new
 
 
 class RecommendationEngine:
@@ -215,18 +235,9 @@ class RecommendationEngine:
         suggested_contracts: list[dict] = []
         if action in ("BUY", "STRONG_BUY", "SELL", "STRONG_SELL"):
             direction = "BULLISH" if action in ("BUY", "STRONG_BUY") else "BEARISH"
-            earnings_date = (
-                catalyst_window.get("earnings_date") if catalyst_window else None
-            )
-            on_demand = {"consumer": "research"} if chain_source == "marketdata" else {}
-            suggested_contracts = await self._options_analyzer.select_optimal_contracts(
-                ticker=ticker,
-                direction=direction,
-                iv_cost=iv_cost,
-                current_price=float(current_price) if current_price else 0.0,
-                catalyst_type=catalyst_type,
-                earnings_date=earnings_date,
-                **on_demand,
+            suggested_contracts = await self._pick_contracts(
+                ticker, direction, iv_cost, current_price, catalyst_type, catalyst_window,
+                consumer="research" if chain_source == "marketdata" else "engine_contracts",
             )
 
         # ── 9. Build options snapshot dict ─────────────────────────────
@@ -273,6 +284,42 @@ class RecommendationEngine:
             "options_data": options_dict,
             "suggested_contracts": suggested_contracts,
         }
+
+    # ------------------------------------------------------------------
+    # Suggested contracts
+    # ------------------------------------------------------------------
+
+    async def _pick_contracts(
+        self, ticker: str, direction: str, iv_cost: int | None, current_price: Any,
+        catalyst_type: str | None, catalyst_window: dict | None, *, consumer: str = "engine_contracts",
+    ) -> list[dict]:
+        """The contracts for a BUY / SELL, each with `earnings_date` set when the company reports before it
+        expires."""
+        contracts = await self._options_analyzer.select_optimal_contracts(
+            ticker=ticker,
+            direction=direction,
+            iv_cost=iv_cost,
+            current_price=float(current_price) if current_price else 0.0,
+            catalyst_type=catalyst_type,
+            earnings_date=catalyst_window.get("earnings_date") if catalyst_window else None,
+            consumer=consumer,
+        )
+        if contracts:
+            report = (await next_earnings(self._session, [ticker])).get(ticker)
+            for c in contracts:
+                c["earnings_date"] = report[0] if report and report_before_expiry(c["expiry"], *report) else None
+        return contracts
+
+    async def _contracts_to_store(
+        self, existing: Recommendation | None, action: str, new: list[dict], today: date,
+    ) -> list[dict]:
+        """`choose_contracts` against the contracts already stored with today's row (about to be replaced)."""
+        if existing is None or any(c.get("price_basis") == "mid" for c in new):
+            return new
+        old = await self._session.execute(
+            select(SuggestedOption).where(SuggestedOption.recommendation_id == existing.id))
+        return choose_contracts(new, [{f: getattr(o, f) for f in _OPTION_FIELDS} for o in old.scalars()],
+                                action, today)
 
     # ------------------------------------------------------------------
     # Persist a result dict as a Recommendation revision
@@ -334,6 +381,8 @@ class RecommendationEngine:
             revision_number = 0
             revised_at = None
 
+        contracts = await self._contracts_to_store(
+            existing, new_action, result.get("suggested_contracts") or [], today)
         await self._session.execute(
             delete(SuggestedOption).where(
                 SuggestedOption.recommendation_id.in_(
@@ -386,20 +435,7 @@ class RecommendationEngine:
         self._session.add(rec)
         await self._session.flush()
 
-        for contract in result.get("suggested_contracts") or []:
-            opt = SuggestedOption(
-                recommendation_id=rec.id,
-                contract_type=contract["contract_type"],
-                strike=contract["strike"],
-                expiry=contract["expiry"],
-                premium_estimate=contract.get("premium_estimate"),
-                delta_estimate=contract.get("delta_estimate"),
-                strategy=contract.get("strategy"),
-                strategy_rationale=contract.get("strategy_rationale"),
-                days_to_expiry=contract.get("days_to_expiry"),
-                breakeven_price=contract.get("breakeven_price"),
-            )
-            self._session.add(opt)
+        self._session.add_all(_option_rows(rec.id, contracts))
 
         await self._session.commit()
         return rec
@@ -489,16 +525,8 @@ class RecommendationEngine:
         suggested_contracts: list[dict] = []
         if action in ("BUY", "STRONG_BUY", "SELL", "STRONG_SELL"):
             direction = "BULLISH" if action in ("BUY", "STRONG_BUY") else "BEARISH"
-            earnings_date = (
-                catalyst_window.get("earnings_date") if catalyst_window else None
-            )
-            suggested_contracts = await self._options_analyzer.select_optimal_contracts(
-                ticker=ticker,
-                direction=direction,
-                iv_cost=iv_cost,
-                current_price=float(current_price) if current_price else 0.0,
-                catalyst_type=catalyst_type,
-                earnings_date=earnings_date,
+            suggested_contracts = await self._pick_contracts(
+                ticker, direction, iv_cost, current_price, catalyst_type, catalyst_window,
             )
 
         # ── 9. Upsert recommendation ──────────────────────────────────
@@ -523,6 +551,7 @@ class RecommendationEngine:
             revision_number = 0
             revised_at = None
 
+        suggested_contracts = await self._contracts_to_store(existing, action, suggested_contracts, today)
         await self._session.execute(
             delete(SuggestedOption).where(
                 SuggestedOption.recommendation_id.in_(
@@ -571,20 +600,7 @@ class RecommendationEngine:
         await self._session.flush()  # populate rec.id
 
         # ── 10. Create SuggestedOption rows ────────────────────────────
-        for contract in suggested_contracts:
-            opt = SuggestedOption(
-                recommendation_id=rec.id,
-                contract_type=contract["contract_type"],
-                strike=contract["strike"],
-                expiry=contract["expiry"],
-                premium_estimate=contract.get("premium_estimate"),
-                delta_estimate=contract.get("delta_estimate"),
-                strategy=contract.get("strategy"),
-                strategy_rationale=contract.get("strategy_rationale"),
-                days_to_expiry=contract.get("days_to_expiry"),
-                breakeven_price=contract.get("breakeven_price"),
-            )
-            self._session.add(opt)
+        self._session.add_all(_option_rows(rec.id, suggested_contracts))
 
         await self._session.commit()
 

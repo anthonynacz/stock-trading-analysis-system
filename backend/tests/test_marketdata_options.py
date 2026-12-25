@@ -405,13 +405,15 @@ def test_positions_marks_marketdata_first_then_yahoo_and_tags_both():
 # ---------------------------------------------------------------- scheduled paths stay on Yahoo
 
 class _Spy:
-    """A DataSourceClient stand-in that fails the test when anything asks for MarketData."""
+    """A DataSourceClient stand-in that fails the test when anything but the suggested contracts' prices
+    (consumer "engine_contracts", cache only) asks for MarketData."""
 
     def __init__(self):
         self.calls = []
 
     def get_options_chain(self, ticker, **kw):
-        assert set(kw) <= {"mode"}, f"scheduled path asked for {kw}"
+        prices = kw.get("consumer") == "engine_contracts" and kw["mode"].startswith("dte:")
+        assert prices or set(kw) <= {"mode"}, f"scheduled path asked for {kw}"
         self.calls.append((ticker, kw.get("mode", "default")))
         exp = (date.today() + timedelta(days=21)).isoformat()
         row = {"strike": 100.0, "bid": 1.0, "ask": 1.05, "lastPrice": 1.02, "volume": 900,
@@ -439,7 +441,7 @@ class _Session:
         pass
 
 
-def test_pipeline_options_phase_and_engine_reads_stay_on_yahoo(monkeypatch):
+def test_pipeline_options_phase_and_scored_reads_stay_on_yahoo(monkeypatch):
     import services.options_analyzer as oa
 
     async def no_score(*a, **k):
@@ -452,8 +454,9 @@ def test_pipeline_options_phase_and_engine_reads_stay_on_yahoo(monkeypatch):
     asyncio.run(analyzer.get_chain_greeks_summary("AAA", 100.0))   # Greek signals
     asyncio.run(analyzer.select_optimal_contracts("AAA", "BULLISH", 40, 100.0))
     asyncio.run(analyzer.recommend_strikes_all("AAA"))             # no consumer: Yahoo
-    assert spy.calls == [("AAA", "default"), ("AAA", "default"), ("AAA", "default"), ("AAA", "spread")]
-    assert analyzer.last_quote_source is None
+    # The contract prices alone come through the adapter (its cache only); nothing that is scored does.
+    assert spy.calls == [("AAA", "default"), ("AAA", "default"), ("AAA", "dte:21-35"), ("AAA", "spread")]
+    assert "engine_contracts" in MARKETDATA_ONDEMAND["cached_only"]
 
 
 def test_the_1500_iv_capture_measures_from_yahoo():

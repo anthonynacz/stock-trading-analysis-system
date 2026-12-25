@@ -329,7 +329,7 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
           />
         </div>
         <div>
-          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">Entry Price</label>
+          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">{isOption ? 'Stock at Entry' : 'Entry Price'}</label>
           <input
             type="number"
             step="0.01"
@@ -380,7 +380,7 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <div>
-          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">Stop Loss</label>
+          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">{isOption ? 'Stop Loss (option price)' : 'Stop Loss'}</label>
           <input
             type="number"
             step="0.01"
@@ -391,7 +391,7 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
           />
         </div>
         <div>
-          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">Target Price</label>
+          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">{isOption ? 'Target (option price)' : 'Target Price'}</label>
           <input
             type="number"
             step="0.01"
@@ -488,7 +488,7 @@ function PositionCard({
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: SEVERITY_COLOR[topFlag.severity] }}
               />
-              {topFlag.code.replace('_', ' ')}
+              {topFlag.code.replace(/_/g, ' ')}
               {flags.length > 1 && <span className="font-normal opacity-80">+{flags.length - 1}</span>}
             </span>
           )}
@@ -676,7 +676,7 @@ function PositionDetail({
             <span className="text-text-primary font-mono">{position.quantity}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-text-secondary">Entry Price</span>
+            <span className="text-text-secondary">{isOption ? 'Stock at Entry' : 'Entry Price'}</span>
             <span className="text-text-primary font-mono">{fmtCurrency(position.entry_price)}</span>
           </div>
           {isOption && position.strike_price != null && (
@@ -701,6 +701,19 @@ function PositionDetail({
             <div className="col-span-2 text-right">
               <PositionMark position={position} />
             </div>
+          )}
+          {position.exit_level != null && position.best_price != null && (
+            <div className="col-span-2 flex justify-between gap-2">
+              <span className="text-text-secondary">
+                Exit alert <span className="text-[10px]">(best price {fmtCurrency(position.best_price)})</span>
+              </span>
+              <span className="text-amber-400 font-mono">at {fmtCurrency(position.exit_level)}</span>
+            </div>
+          )}
+          {isOption && position.status === 'OPEN' && position.best_price == null && (
+            <p className="col-span-2 text-[10px] text-amber-400">
+              No premium saved, so exit alerts measure from the first price Vela sees.
+            </p>
           )}
           {position.stop_loss != null && (
             <div className="flex justify-between">

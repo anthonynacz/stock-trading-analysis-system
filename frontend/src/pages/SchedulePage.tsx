@@ -26,6 +26,7 @@ const PHASE_LABEL: Record<string, string> = {
   intraday_news: 'Intraday News',
   multibagger_scan: 'Multibagger Scan',
   outcome_scoring: 'Outcome Scoring',
+  exit_watch: 'Exit Alerts (every 5 min)',
 };
 
 const STATUS_STYLES: Record<string, string> = {

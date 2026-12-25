@@ -208,6 +208,13 @@ class SuggestedOptionResponse(BaseModel):
     strategy_rationale: Optional[str] = None
     days_to_expiry: Optional[int] = None
     breakeven_price: Optional[Decimal] = None
+    # The quote behind premium_estimate: "mid" of bid / ask, or "last" = last trade only. Null on older rows.
+    bid: Optional[Decimal] = None
+    ask: Optional[Decimal] = None
+    price_basis: Optional[str] = None
+    quote_source: Optional[str] = None
+    quote_at: Optional[datetime] = None
+    earnings_date: Optional[date] = None  # set when the company reports before the expiry
 
 
 class RecommendationResponse(BaseModel):
@@ -500,8 +507,11 @@ class PositionResponse(BaseModel):
     # Position-aware overlay flags. Each entry is a dict with:
     #   { code, severity (info|warn|critical), message }
     # Codes: SIGNAL_CONFLICT, DTE_WARNING, CONVICTION_DROP, STOP_BREACH,
-    #        TARGET_HIT, EXPIRED.
+    #        TARGET_HIT, EXPIRED, EXIT_LIMIT, EARNINGS_BEFORE_EXPIRY.
     health_flags: list[dict] = []
+    # Exit watch (services/exit_watch.py): the best price seen and the price at which the alert fires.
+    best_price: Optional[float] = None
+    exit_level: Optional[float] = None
     # How current_price of an option was marked: marketdata | yahoo | manual, mid | last, and when.
     price_source: Optional[str] = None
     price_basis: Optional[str] = None

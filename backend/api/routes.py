@@ -31,6 +31,7 @@ def _jsonable(obj):
         return [_jsonable(v) for v in obj]
     return obj
 from db.models import (
+    UserPreferences,
     DeepOptionsAnalysis,
     IvDaily,
     DiscoveryCandidate,
@@ -54,6 +55,8 @@ from db.models import (
     WatchlistDailySnapshot,
 )
 from db.news_sets import legacy_news
+from services.earnings_calendar import next_earnings, report_before_expiry
+from services.exit_watch import Limits, best_price, exit_level, is_open_option, limits as exit_limits, price_paid
 from utils.data_sources import DataSourceClient
 from utils.schemas import (
     CandidateApproveRequest,
@@ -2545,8 +2548,11 @@ def _compute_position_fields(
     pos: Position,
     watchlist_tickers: set[str],
     rec_map: dict[str, RecommendationResponse],
+    exits: tuple[Limits, dict],
 ) -> PositionResponse:
-    """Build a PositionResponse with computed P&L and recommendation overlay."""
+    """Build a PositionResponse with computed P&L and recommendation overlay.
+
+    `exits` is `_exit_context`'s answer: the user's exit limits and the next earnings date per ticker."""
     current = float(pos.current_price) if pos.current_price is not None else None
     entry = float(pos.entry_price)
     premium = float(pos.premium_paid) if pos.premium_paid is not None else None
@@ -2573,7 +2579,8 @@ def _compute_position_fields(
     is_on_watchlist = pos.ticker in watchlist_tickers
     rec_response = rec_map.get(pos.ticker)
 
-    health_flags = _compute_position_health(pos, current, days_to_expiry, rec_response)
+    health_flags = _compute_position_health(pos, current, days_to_expiry, rec_response, exits)
+    followed = is_open_option(pos) and exits[0].enabled
 
     return PositionResponse(
         id=pos.id,
@@ -2600,6 +2607,8 @@ def _compute_position_fields(
         is_on_watchlist=is_on_watchlist,
         recommendation=rec_response,
         health_flags=health_flags,
+        best_price=best_price(pos) if followed else None,
+        exit_level=exit_level(pos, exits[0].drop_pct) if followed else None,
         price_source=pos.price_source,
         price_basis=pos.price_basis,
         price_as_of=pos.price_as_of,
@@ -2611,6 +2620,7 @@ def _compute_position_health(
     current_price: float | None,
     days_to_expiry: int | None,
     rec: RecommendationResponse | None,
+    exits: tuple[Limits, dict],
 ) -> list[dict]:
     """Position-aware overlay: surface conditions worth a user's attention.
 
@@ -2668,6 +2678,29 @@ def _compute_position_health(
                 "message": (
                     f"Premium ${current_price:.2f} at/below stop ${stop:.2f}."
                 ),
+            })
+
+    # 3b. EXIT_LIMIT / EARNINGS_BEFORE_EXPIRY — the exit watch's conditions (services/exit_watch.py)
+    if is_open_option(pos):
+        lim, reports = exits
+        best = best_price(pos)
+        if (lim.enabled and current_price is not None and best is not None
+                and current_price <= round(best * (1 - lim.drop_pct / 100), 2)):
+            flags.append({
+                "code": "EXIT_LIMIT",
+                "severity": "critical",
+                "message": (
+                    f"Premium ${current_price:.2f} is {round((best - current_price) / best * 100)}% below "
+                    f"{'what you paid' if best == price_paid(pos) else 'its best price'} (${best:.2f}). "
+                    f"Your limit is {lim.drop_pct}%."
+                ),
+            })
+        report = reports.get(pos.ticker)
+        if report and report_before_expiry(pos.expiry, *report):
+            flags.append({
+                "code": "EARNINGS_BEFORE_EXPIRY",
+                "severity": "warn",
+                "message": f"Reports earnings on {report[0].isoformat()}, before this option expires.",
             })
 
     # 4. TARGET_HIT — current price reached target
@@ -2751,6 +2784,14 @@ def _compute_position_health(
     return flags
 
 
+async def _exit_context(db: AsyncSession, tickers: set[str], user: User) -> tuple[Limits, dict]:
+    """The user's exit limits and {ticker: (next earnings date, BMO / AMC)} for the position flags."""
+    cfg = (await db.execute(
+        select(UserPreferences.alerts_config).where(UserPreferences.user_id == user.id)
+    )).scalars().first()
+    return exit_limits(cfg), await next_earnings(db, tickers)
+
+
 async def _get_watchlist_context(
     db: AsyncSession,
     position_tickers: set[str] | None = None,
@@ -2807,6 +2848,8 @@ async def _get_watchlist_context(
                             strategy_rationale=o.get("strategy_rationale"),
                             days_to_expiry=o.get("days_to_expiry"),
                             breakeven_price=o.get("breakeven_price"),
+                            **{f: o.get(f) for f in ("bid", "ask", "price_basis", "quote_source", "quote_at",
+                                                     "earnings_date")},
                         ))
                 rec_map[rr.ticker] = RecommendationResponse(
                     id=rr.id,
@@ -2920,7 +2963,7 @@ async def create_position(
     await db.refresh(pos)
 
     watchlist_tickers, rec_map = await _get_watchlist_context(db, {pos.ticker}, user=user)
-    return _compute_position_fields(pos, watchlist_tickers, rec_map)
+    return _compute_position_fields(pos, watchlist_tickers, rec_map, await _exit_context(db, {pos.ticker}, user))
 
 
 @router.get("/positions", response_model=list[PositionResponse])
@@ -2946,7 +2989,8 @@ async def list_positions(
 
     pos_tickers = {p.ticker for p in positions}
     watchlist_tickers, rec_map = await _get_watchlist_context(db, pos_tickers, user=user)
-    return [_compute_position_fields(p, watchlist_tickers, rec_map) for p in positions]
+    exits = await _exit_context(db, {p.ticker for p in positions}, user)
+    return [_compute_position_fields(p, watchlist_tickers, rec_map, exits) for p in positions]
 
 
 # NOTE: literal-path /positions routes (pnl-history, refresh-all) MUST be
@@ -3017,7 +3061,7 @@ async def get_position(
     """Get a single position with computed fields."""
     pos = await _owned_position(db, id_, user)
     watchlist_tickers, rec_map = await _get_watchlist_context(db, {pos.ticker}, user=user)
-    return _compute_position_fields(pos, watchlist_tickers, rec_map)
+    return _compute_position_fields(pos, watchlist_tickers, rec_map, await _exit_context(db, {pos.ticker}, user))
 
 
 @router.put("/positions/{id_}", response_model=PositionResponse)
@@ -3046,7 +3090,7 @@ async def update_position(
     await db.refresh(pos)
 
     watchlist_tickers, rec_map = await _get_watchlist_context(db, {pos.ticker}, user=user)
-    return _compute_position_fields(pos, watchlist_tickers, rec_map)
+    return _compute_position_fields(pos, watchlist_tickers, rec_map, await _exit_context(db, {pos.ticker}, user))
 
 
 @router.post("/positions/{id_}/close", response_model=PositionResponse)
@@ -3082,7 +3126,7 @@ async def close_position(
     await db.refresh(pos)
 
     watchlist_tickers, rec_map = await _get_watchlist_context(db, {pos.ticker}, user=user)
-    return _compute_position_fields(pos, watchlist_tickers, rec_map)
+    return _compute_position_fields(pos, watchlist_tickers, rec_map, await _exit_context(db, {pos.ticker}, user))
 
 
 @router.delete("/positions/{id_}")
@@ -3134,7 +3178,7 @@ async def refresh_position_price(
             client.close()
 
     watchlist_tickers, rec_map = await _get_watchlist_context(db, {pos.ticker}, user=user)
-    return _compute_position_fields(pos, watchlist_tickers, rec_map)
+    return _compute_position_fields(pos, watchlist_tickers, rec_map, await _exit_context(db, {pos.ticker}, user))
 
 
 @router.post("/positions/refresh-all", response_model=list[PositionResponse])
@@ -3198,7 +3242,8 @@ async def refresh_all_positions(
 
     pos_tickers = {p.ticker for p in positions}
     watchlist_tickers, rec_map = await _get_watchlist_context(db, pos_tickers, user=user)
-    return [_compute_position_fields(p, watchlist_tickers, rec_map) for p in positions]
+    exits = await _exit_context(db, {p.ticker for p in positions}, user)
+    return [_compute_position_fields(p, watchlist_tickers, rec_map, exits) for p in positions]
 
 
 # ── Multi-bagger scanner ────────────────────────────────────────────────────
@@ -3798,6 +3843,8 @@ def _job_phase_label(job) -> str:
         return "multibagger_scan"
     if func_name == "run_outcome_scoring":
         return "outcome_scoring"
+    if func_name == "run_exit_watch":
+        return "exit_watch"
     return func_name
 
 
@@ -3828,7 +3875,8 @@ async def get_schedule_upcoming(
         # once it's past `now` — so to enumerate future fires we advance the
         # "now" cursor past each fire and re-query with previous=None.
         cursor = now
-        for _ in range(200):  # hard cap
+        # The exit watch fires every 5 minutes: its next run stands for the rest.
+        for _ in range(1 if job.id == "exit_watch" else 200):  # hard cap
             next_fire = trigger.get_next_fire_time(None, cursor)
             if next_fire is None or next_fire > end:
                 break

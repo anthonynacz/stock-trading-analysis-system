@@ -50,3 +50,6 @@ dates, and leads usually shrink. A FAIL means "not strong enough to rely on", no
 
 Changes to the inputs during the test (options-flow signals, short interest, stock already moved, article matching, IV
 capture): none so far.
+
+Not an input, listed because it changes the live score that test D compares against: moved earnings dates are removed
+(`services/earnings_calendar.py`, written 2026-12-25, in force from its deploy).

@@ -10,9 +10,9 @@ import asyncio
 import logging
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Iterable
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import SECTORS
@@ -20,6 +20,51 @@ from db.models import EarningsCalendar
 from utils.data_sources import DataSourceClient
 
 logger = logging.getLogger(__name__)
+
+# Reports of one company are about 90 days apart, so two dates closer than this are the same report, moved.
+SAME_REPORT_DAYS = 45
+
+
+def moved_row_ids(stored: Iterable[tuple[int, date, bool]], fetched: Iterable[date]) -> list[int]:
+    """Ids of stored (id, date, has a reported EPS) rows that the provider has replaced: no reported EPS, no longer
+    in its answer, and another date of the same report is. A row with no such neighbour stays (a partial answer
+    must not empty the calendar), and so does every row with a result."""
+    dates = set(fetched)
+    return [i for i, d, reported in stored
+            if not reported and d not in dates and any(abs((x - d).days) <= SAME_REPORT_DAYS for x in dates)]
+
+
+def pick_relevant(rows: list[Any], today: date) -> Any | None:
+    """The row a catalyst window is built on, from rows of one ticker in date order: the first one, except that a
+    past date without a result is skipped when a later date of the same report exists (it moved)."""
+    for i, r in enumerate(rows):
+        if r.earnings_date < today and r.actual_eps is None and any(
+                (x.earnings_date - r.earnings_date).days <= SAME_REPORT_DAYS for x in rows[i + 1:]):
+            continue
+        return r
+    return None
+
+
+def report_before_expiry(expiry: date, earnings_date: date, earnings_time: str | None) -> bool:
+    """Does the company report while the option is alive? After the close on the expiry day is too late."""
+    return earnings_date < expiry or (earnings_date == expiry and earnings_time != "AMC")
+
+
+async def next_earnings(session: AsyncSession, tickers: Iterable[str],
+                        today: date | None = None) -> dict[str, tuple[date, str | None]]:
+    """{ticker: (next stored earnings date from today on, BMO / AMC / None)}."""
+    names = sorted(set(tickers))
+    if not names:
+        return {}
+    res = await session.execute(
+        select(EarningsCalendar.ticker, EarningsCalendar.earnings_date, EarningsCalendar.earnings_time)
+        .where(EarningsCalendar.ticker.in_(names), EarningsCalendar.earnings_date >= (today or date.today()))
+        .order_by(EarningsCalendar.earnings_date.asc())
+    )
+    out: dict[str, tuple[date, str | None]] = {}
+    for t, d, when in res.all():
+        out.setdefault(t, (d, when))
+    return out
 
 
 def _to_decimal(val: Any) -> Decimal | None:
@@ -96,10 +141,12 @@ class EarningsCalendarService:
     async def refresh_calendar(self, tickers: list[str]) -> int:
         """Fetch earnings dates for *tickers* and upsert into the database.
 
-        Returns the count of records upserted.
+        Stored dates the provider has since moved are removed (`moved_row_ids`), and a field the provider leaves
+        empty (the Yahoo fallback has no EPS) keeps its stored value. Returns the count of records upserted.
         """
         loop = asyncio.get_event_loop()
         upserted = 0
+        removed = 0
 
         for ticker in tickers:
             try:
@@ -110,6 +157,7 @@ class EarningsCalendarService:
                 logger.exception("Failed to fetch earnings calendar for %s", ticker)
                 continue
 
+            fetched: set[date] = set()
             for entry in results:
                 raw_date = entry.get("earnings_date")
                 if not raw_date:
@@ -129,6 +177,7 @@ class EarningsCalendarService:
                     )
                     continue
 
+                fetched.add(earnings_date)
                 catalyst_window_start = earnings_date - timedelta(days=14)
                 catalyst_window_end = earnings_date + timedelta(days=10)
 
@@ -160,15 +209,16 @@ class EarningsCalendarService:
                     surprise_pct = max(Decimal("-999999"), min(Decimal("999999"), raw))
 
                 if existing:
-                    existing.earnings_time = earnings_time
-                    existing.fiscal_quarter = fiscal_quarter
                     existing.catalyst_window_start = catalyst_window_start
                     existing.catalyst_window_end = catalyst_window_end
-                    existing.consensus_eps = consensus_eps
-                    existing.actual_eps = actual_eps
-                    existing.consensus_revenue = consensus_revenue
-                    existing.actual_revenue = actual_revenue
-                    existing.surprise_pct = surprise_pct
+                    for field, value in (
+                        ("earnings_time", earnings_time), ("fiscal_quarter", fiscal_quarter),
+                        ("consensus_eps", consensus_eps), ("actual_eps", actual_eps),
+                        ("consensus_revenue", consensus_revenue), ("actual_revenue", actual_revenue),
+                        ("surprise_pct", surprise_pct),
+                    ):
+                        if value is not None:
+                            setattr(existing, field, value)
                 else:
                     record = EarningsCalendar(
                         ticker=ticker,
@@ -187,6 +237,16 @@ class EarningsCalendarService:
 
                 upserted += 1
 
+            if fetched:
+                stored = await self._session.execute(
+                    select(EarningsCalendar.id, EarningsCalendar.earnings_date, EarningsCalendar.actual_eps)
+                    .where(EarningsCalendar.ticker == ticker)
+                )
+                gone = moved_row_ids([(i, d, eps is not None) for i, d, eps in stored.all()], fetched)
+                if gone:
+                    await self._session.execute(delete(EarningsCalendar).where(EarningsCalendar.id.in_(gone)))
+                    removed += len(gone)
+
         try:
             await self._session.flush()
         except Exception:
@@ -194,7 +254,7 @@ class EarningsCalendarService:
             await self._session.rollback()
             raise
 
-        logger.info("Upserted %d earnings calendar records", upserted)
+        logger.info("Upserted %d earnings calendar records, removed %d moved dates", upserted, removed)
         return upserted
 
     # ------------------------------------------------------------------
@@ -217,11 +277,11 @@ class EarningsCalendarService:
                 EarningsCalendar.earnings_date >= cutoff_past,
             )
             .order_by(EarningsCalendar.earnings_date.asc())
-            .limit(1)
+            .limit(6)
         )
 
         result = await self._session.execute(stmt)
-        record = result.scalar_one_or_none()
+        record = pick_relevant(list(result.scalars().all()), today)
         if record is None:
             return None
 
