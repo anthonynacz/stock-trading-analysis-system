@@ -5,7 +5,8 @@ HV20 / HV60 for the active watchlist, open positions, recent research
 tickers and the Radar universe, one row per ticker per day. Quotes are live
 then, so the quality gate in utils/iv_measure.py keeps junk out. A scheduled
 run needs the regular session open (holidays, weekends and early-close days
-skip it) and stops at the close. The pipeline and Research read the latest
+skip it) and stops at the close; on early-close days the run is at 12:00
+instead. Names without a reading are tried once more at the end. The pipeline and Research read the latest
 row through `score_for_ticker`; a ticker with no recent row is measured on
 demand, during the regular session only (otherwise the score is "IV unknown").
 """
@@ -25,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from db.connection import async_session
 from db.models import EarningsCalendar, IvDaily, Position, ResearchResult, Watchlist
 from radar import calendar_nyse as cal
-from utils.data_sources import DataSourceClient
+from utils.data_sources import TTL_OPTIONS_CHAIN, DataSourceClient
 from utils.iv_measure import iv_from_chains, realised_vol
 from utils.iv_score import EVENT_HORIZON_DAYS, iv_score
 
@@ -34,6 +35,7 @@ logger = logging.getLogger(__name__)
 HISTORY_DAYS = 400          # calendar days loaded for the 252-trading-day window
 MAX_AGE_DAYS = 7            # an older reading is not "today's IV"
 RESEARCH_LOOKBACK_DAYS = 30
+RETRY_WAIT = TTL_OPTIONS_CHAIN + 5  # seconds before the second try
 
 
 def et_today() -> date:
@@ -111,7 +113,8 @@ async def run_iv_capture(tickers: list[str] | None = None, *, scheduled: bool = 
         logger.info("iv capture skipped: %s", reason)
         return {"skipped": reason}
     run_id = await record_run_start(phase="iv_capture", user_id=None, meta={"scheduled": scheduled})
-    summary: dict[str, Any] = {"tickers": 0, "stored": 0, "no_reading": 0, "errors": 0, "after_close": 0}
+    summary: dict[str, Any] = {"tickers": 0, "stored": 0, "no_reading": 0, "errors": 0, "after_close": 0,
+                               "second_try": 0}
     client = DataSourceClient()
     loop = asyncio.get_running_loop()
     error: str | None = None
@@ -119,22 +122,34 @@ async def run_iv_capture(tickers: list[str] | None = None, *, scheduled: bool = 
     try:
         names = tickers or await iv_universe(session)
         summary["tickers"] = len(names)
-        for i, ticker in enumerate(names):
-            if scheduled and capture_skip_reason(datetime.now(timezone.utc)):
-                summary["after_close"] = len(names) - i     # quotes go stale at the close: stop
+        todo = names
+        for attempt in (1, 2):
+            failed: list[tuple[str, str]] = []
+            for i, ticker in enumerate(todo):
+                if scheduled and capture_skip_reason(datetime.now(timezone.utc)):
+                    failed += [(t, "after_close") for t in todo[i:]]     # quotes go stale at the close: stop
+                    break
+                try:
+                    row = await loop.run_in_executor(None, measure, client, ticker, today)
+                except Exception:
+                    failed.append((ticker, "errors"))
+                    logger.debug("iv capture failed for %s", ticker, exc_info=True)
+                    continue
+                if row is None:
+                    failed.append((ticker, "no_reading"))
+                    continue
+                await upsert_reading(session, row)
+                await session.commit()
+                summary["stored"] += 1
+                summary["second_try"] += attempt - 1
+            todo = [t for t, _ in failed]
+            if not todo:
                 break
-            try:
-                row = await loop.run_in_executor(None, measure, client, ticker, today)
-            except Exception:
-                summary["errors"] += 1
-                logger.debug("iv capture failed for %s", ticker, exc_info=True)
-                continue
-            if row is None:
-                summary["no_reading"] += 1
-                continue
-            await upsert_reading(session, row)
-            await session.commit()
-            summary["stored"] += 1
+            if attempt == 1:
+                await asyncio.sleep(RETRY_WAIT)         # past the client's chain cache
+        for _, why in failed:
+            summary[why] += 1
+        summary["missing"] = todo[:60]
     except Exception as exc:  # noqa: BLE001 - logged and recorded on the run row
         error = str(exc)
         logger.exception("iv capture failed")
@@ -145,6 +160,13 @@ async def run_iv_capture(tickers: list[str] | None = None, *, scheduled: bool = 
                             error_message=error, meta=summary)
     logger.info("iv capture: %s", summary)
     return summary
+
+
+async def run_iv_capture_early_close() -> dict[str, Any]:
+    """12:00 ET cron: the day's capture on early-close days (13:00 close), nothing on any other day."""
+    if et_today() not in cal.EARLY_CLOSES:
+        return {"skipped": "not an early-close day"}
+    return await run_iv_capture()
 
 
 async def load_histories(session: AsyncSession, tickers: list[str], before: date) -> dict[str, list[float]]:

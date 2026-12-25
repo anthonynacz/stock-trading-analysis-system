@@ -66,7 +66,7 @@ const PHASES: { name: string; time: string; desc: string }[] = [
   },
   {
     name: 'IV Capture',
-    time: '15:00 (trading days)',
+    time: '15:00 (12:00 on half days)',
     desc: 'Saves one clean 30-day at-the-money IV reading per ticker (watchlist, positions, recent research, Radar universe) while quotes are live. This daily history feeds the IV cost score.',
   },
   {

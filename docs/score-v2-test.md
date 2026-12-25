@@ -49,7 +49,10 @@ dates, and leads usually shrink. A FAIL means "not strong enough to rely on", no
 ## Change log
 
 Changes to the inputs during the test (options-flow signals, short interest, stock already moved, article matching, IV
-capture): none so far.
+capture):
+- IV capture (written 2026-12-25, meant to be live before the first test day, 2026-12-28): half days are captured at 12:00
+  ET (none before: the 15:00 run found the market closed) and names without a reading are tried a second time. More
+  readings, measured the same way.
 
 Not an input, listed because it changes the live score that test D compares against: moved earnings dates are removed
 (`services/earnings_calendar.py`, written 2026-12-25, in force from its deploy). Ratings without a firm or a real date
@@ -58,3 +61,6 @@ are no longer stored, and a Finnhub insider trade is sized by the trade, not by 
 
 Known property of an input, kept as it was: the options-flow points of the 10:00 run mostly use the previous session's
 volume. Since 2026-12-25 the signal text says so; the points did not change.
+
+Also not an input, but it changes the live score: a rating now counts on its day and through the next trading session, and
+for as long after it first reaches us if a feed was late (before: 48 hours, which lost Friday's on Monday).

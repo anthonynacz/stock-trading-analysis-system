@@ -140,3 +140,42 @@ def test_every_score_reader_filters():
         reads = len(re.findall(r"select\(\s*AnalystRating\b", s))
         if reads and p.name not in allowed:
             assert s.count("scored_only()") >= reads, p.name
+
+
+def test_ratings_count_through_the_next_session_and_late_ones_are_not_lost():
+    def et(*a):
+        return datetime(*a, tzinfo=at.nyse.ET)
+
+    def day(*a):
+        return datetime(*a, tzinfo=timezone.utc)
+    old = day(2026, 11, 1)
+    fri, mon = day(2026, 12, 11), et(2026, 12, 14, 10, 0)
+    assert at.is_recent(fri, fri, mon) and not at.is_recent(fri, fri, et(2026, 12, 15, 10, 0))
+    assert at.is_recent(day(2026, 12, 23), old, et(2026, 12, 24, 10, 0))
+    assert at.is_recent(day(2026, 12, 24), old, et(2026, 12, 28, 10, 0))                 # over Christmas and a weekend
+    assert not at.is_recent(day(2026, 12, 23), old, et(2026, 12, 28, 10, 0))
+    wed = day(2026, 12, 9)                                                                # dated Wednesday, seen Friday
+    assert at.is_recent(wed, et(2026, 12, 11, 6, 0), et(2026, 12, 11, 10, 0))
+    assert at.is_recent(wed, et(2026, 12, 11, 6, 0), mon) and not at.is_recent(wed, et(2026, 12, 9, 6, 0), mon)
+    assert not at.is_recent(day(2026, 12, 1), et(2026, 12, 14, 6, 0), mon)                # found, but too old
+
+
+def test_the_engine_query_is_the_same_rule(monkeypatch):
+    now = datetime.now(timezone.utc)
+    prev, late = at.recent_window(now)
+    cases = {"today": (now, now), "previous": (prev, prev), "late": (late, now), "late, seen before": (late, late),
+             "too old": (late - timedelta(days=1), now)}
+
+    async def go():
+        eng = create_async_engine("sqlite+aiosqlite://")
+        async with eng.begin() as c:
+            await c.run_sync(AnalystRating.__table__.create)
+        async with AsyncSession(eng) as s:
+            s.add_all([AnalystRating(ticker="A", analyst_firm=k, rating_type="TIER_CHANGE", published_at=p, detected_at=d,
+                                     source="fmp") for k, (p, d) in cases.items()])
+            s.add(AnalystRating(ticker="A", analyst_firm="shown", rating_type="TIER_CHANGE", published_at=now, source="yahoo"))
+            await s.commit()
+            got = {r.analyst_firm for r in await at.AnalystTracker(s, None).get_recent_ratings("A")}
+        await eng.dispose()
+        return got
+    assert asyncio.run(go()) == {"today", "previous", "late"} == {k for k, (p, d) in cases.items() if at.is_recent(p, d, now)}

@@ -173,9 +173,7 @@ class RecommendationEngine:
             None, self._data_client.get_market_benchmark
         )
 
-        ratings = await self._analyst_tracker.get_recent_ratings(
-            ticker=ticker, hours=48
-        )
+        ratings = await self._analyst_tracker.get_recent_ratings(ticker=ticker)
         catalyst_window = await self._earnings_service.get_catalyst_window(ticker)
         news_sentiment = await self._news_scanner.get_sentiment_summary(
             ticker=ticker, hours=48
@@ -463,9 +461,7 @@ class RecommendationEngine:
             None, self._data_client.get_market_benchmark
         )
 
-        ratings = await self._analyst_tracker.get_recent_ratings(
-            ticker=ticker, hours=48
-        )
+        ratings = await self._analyst_tracker.get_recent_ratings(ticker=ticker)
         catalyst_window = await self._earnings_service.get_catalyst_window(ticker)
         news_sentiment = await self._news_scanner.get_sentiment_summary(
             ticker=ticker, hours=48
