@@ -2,7 +2,7 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
@@ -36,6 +36,8 @@
 #             help, and four news tests (python -m services.score_review); aggregates only
 #   score-v2-report   changes nothing: progress of the new score's test on recommendations dated after 2026-12-24, and
 #             its verdicts at 60 and 120 finished dates (python -m services.score_v2, docs/score-v2-test.md)
+#   cheap-options-test   changes nothing: did buying the options the Volatility page calls cheap make money
+#             (python -m quant.cheap_test); aggregates only
 #   radar-compare   changes nothing: in the running radar container, print the MarketData-vs-Yahoo option quote
 #             report (python -m radar.source_compare: tickers and aggregate numbers only; backend/radar/CLAUDE.md)
 #   radar-probe   writes nothing: in the running radar container, a few MarketData requests (under 200 credits)
@@ -53,9 +55,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
+    auto | all | backend | radar | frontend | gate | status | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
       exit 2
       ;;
   esac
@@ -159,6 +161,14 @@ main() {
     echo "score: $(git log --oneline -1)"
     docker compose exec -T backend timeout 660 nice -n 10 python -m services.score_v2 \
       || echo "score: the new score test failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = cheap-options-test ]; then
+    # Read-only like quant-audit: SELECTs in a read-only session, aggregates only.
+    echo "quant: $(git log --oneline -1)"
+    docker compose exec -T backend timeout 960 nice -n 10 python -m quant.cheap_test \
+      || echo "quant: the cheap options test failed" >&2
     exit 0
   fi
 
