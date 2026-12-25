@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 async def mark_option_positions(
     positions: list[Position], client: DataSourceClient, *, use_marketdata: bool, consumer: str,
+    marks: dict[int, dict] | None = None,
 ) -> int:
     """Set current_price (and price_source / price_basis / price_as_of) of the OPEN CALL / PUT positions.
 
@@ -41,7 +42,8 @@ async def mark_option_positions(
     a two-sided, sane quote, else its last trade. Any contract MarketData does not price (no token, the budget,
     an adjusted contract, no quote) falls back to Yahoo's last trade: the ticker's spread chain, then the exact
     expiry (the spread holds only 8 expiries). Failures are silent per position (the old price stays).
-    Returns how many positions got a new price."""
+    Returns how many positions got a new price; `marks`, when given, is filled with {position id: the mark used}
+    (price, basis, source, and bid / ask from MarketData)."""
     loop = asyncio.get_event_loop()
     chains: dict[str, dict] = {}
     updated = 0
@@ -63,6 +65,8 @@ async def mark_option_positions(
                 pos.current_price = Decimal(str(round(float(mark["price"]), 2)))
                 pos.price_source, pos.price_basis = "marketdata", mark.get("basis") or "mid"
                 pos.price_as_of = _parse_iso(mark.get("as_of")) or datetime.now(timezone.utc)
+                if marks is not None:
+                    marks[pos.id] = mark
                 updated += 1
                 continue
         expiry_str = pos.expiry.isoformat()
@@ -105,6 +109,8 @@ async def mark_option_positions(
             pos.current_price = Decimal(str(round(last_price, 2)))
             pos.price_source, pos.price_basis = "yahoo", "last"
             pos.price_as_of = datetime.now(timezone.utc)
+            if marks is not None:
+                marks[pos.id] = {"price": last_price, "basis": "last", "source": "yahoo"}
             updated += 1
     return updated
 

@@ -762,6 +762,7 @@ ONDEMAND_REVISION = "a5c3e8d1f247"    # marketdata_budget + quote source columns
 FAST_QUOTES_REVISION = "e4b9d2f6a170"  # radar_runtime.fast_quotes (radar/live.py)
 SHADOW_REVISION = "c3d8f1a6b402"      # radar_option_shadow (radar/shadow.py, the source study)
 NEWS_ORIGIN_REVISION = "f2b8c4d6a913"  # market_news.provider / kind / is_extra (services/news_extras.py)
+CONTRACT_QUOTES_REVISION = "b6d1f3a8c524"  # suggested_options quotes + positions.peak_price (services/exit_watch.py)
 
 
 def _migration_sql(*, raw: bool = False, migrations: tuple[Path, ...] = MIGRATIONS) -> list[str]:
@@ -1020,7 +1021,8 @@ def test_migration_is_the_single_head_after_recommendation_outcomes() -> None:
     assert scripts.get_revision(FAST_QUOTES_REVISION).down_revision == ONDEMAND_REVISION   # radar_runtime.fast_quotes
     assert scripts.get_revision(SHADOW_REVISION).down_revision == FAST_QUOTES_REVISION     # radar_option_shadow
     assert scripts.get_revision(NEWS_ORIGIN_REVISION).down_revision == SHADOW_REVISION   # market_news origin
-    assert scripts.get_heads() == [NEWS_ORIGIN_REVISION]
+    assert scripts.get_revision(CONTRACT_QUOTES_REVISION).down_revision == NEWS_ORIGIN_REVISION
+    assert scripts.get_heads() == [CONTRACT_QUOTES_REVISION]
 
 
 def test_session_tickers_lists_every_name_with_rows_or_events_in_the_session(radar_store):

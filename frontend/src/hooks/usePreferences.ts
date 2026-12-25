@@ -16,6 +16,9 @@ export interface AlertsConfig {
   news_spike: boolean;
   insider_filing: boolean;
   radar_entry: boolean;
+  exit_watch: boolean;
+  exit_drop_pct: number;
+  exit_days_left: number;
   discord_webhook_url: string | null;
 }
 

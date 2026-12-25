@@ -243,6 +243,8 @@ const CONSUMER_LABEL: Record<string, string> = {
   research: 'Research',
   positions: 'Positions',
   pnl_snapshot: 'P&L snapshot',
+  exit_watch: 'Exit alerts',
+  engine_contracts: 'Suggested contracts',
 };
 
 /** The backend's own MarketData use (Options Lab, strikes, Research, positions; backend utils/marketdata_options.py). */

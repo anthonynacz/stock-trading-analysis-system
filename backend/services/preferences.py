@@ -82,6 +82,8 @@ SIGNAL_GROUPS: list[dict[str, str]] = [
 
 
 ALERT_KEYS: list[dict[str, Any]] = [
+    # Open option positions, checked every 5 minutes of the session (services/exit_watch.py).
+    {"key": "exit_watch",        "label": "Exit alerts for your options", "description": "When an open option in Positions falls too far from its best price, is about to expire, or has earnings before expiry. A reminder only: Vela never sells.", "tier_min": "STARTER"},
     {"key": "rec_change",        "label": "Recommendation changes",     "description": "When a watchlist ticker's daily action flips (e.g., HOLD → BUY).", "tier_min": "STARTER"},
     {"key": "conviction_breach", "label": "Conviction threshold breach", "description": "When a watchlist ticker's conviction crosses your threshold.",   "tier_min": "PRO"},
     {"key": "earnings_proximity","label": "Earnings approaching",        "description": "T-N days before a watchlist ticker reports.",                    "tier_min": "STARTER"},
@@ -113,6 +115,9 @@ def _default_alerts_config() -> dict[str, Any]:
         "news_spike": False,
         "insider_filing": False,
         "radar_entry": False,
+        "exit_watch": True,
+        "exit_drop_pct": 20,   # % below the best price since the position is followed (the price paid at first)
+        "exit_days_left": 3,   # calendar days to expiry
         "discord_webhook_url": None,
     }
 
@@ -221,7 +226,7 @@ def _validate_alerts(payload: Any) -> dict[str, Any]:
         return defaults
     out = dict(defaults)
     bool_keys = {"rec_change", "conviction_breach", "earnings_proximity",
-                 "unusual_flow", "news_spike", "insider_filing", "radar_entry"}
+                 "unusual_flow", "news_spike", "insider_filing", "radar_entry", "exit_watch"}
     for k in bool_keys:
         if k in payload:
             out[k] = bool(payload[k])
@@ -231,6 +236,10 @@ def _validate_alerts(payload: Any) -> dict[str, Any]:
         out["conviction_threshold"] = int(_clamp(payload["conviction_threshold"], 0, 100, default=60))
     if "earnings_days_before" in payload:
         out["earnings_days_before"] = int(_clamp(payload["earnings_days_before"], 0, 14, default=3))
+    if "exit_drop_pct" in payload:
+        out["exit_drop_pct"] = int(_clamp(payload["exit_drop_pct"], 5, 90, default=20))
+    if "exit_days_left" in payload:
+        out["exit_days_left"] = int(_clamp(payload["exit_days_left"], 0, 14, default=3))
     if "discord_webhook_url" in payload:
         v = payload["discord_webhook_url"]
         out["discord_webhook_url"] = v if isinstance(v, str) and v.startswith("https://") else None

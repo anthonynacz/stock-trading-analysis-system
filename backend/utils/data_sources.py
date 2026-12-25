@@ -42,6 +42,21 @@ _RATE_LIMITS: dict[str, tuple[int, float]] = {
 }
 
 
+def window_expirations(expirations: Any, mode: str, today: date) -> list[str]:
+    """The expirations of a "dte:<min>-<max>" chain mode: all of them inside the window (days from `today`), else
+    the first one after it, at most 21 days late (names that only list monthly expiries)."""
+    lo, hi = (int(x) for x in mode[4:].split("-"))
+    dated = []
+    for exp in expirations:
+        try:
+            dated.append(((datetime.strptime(exp, "%Y-%m-%d").date() - today).days, exp))
+        except ValueError:
+            continue
+    dated.sort()
+    inside = [e for d, e in dated if lo <= d <= hi]
+    return inside or [e for d, e in dated if hi < d <= hi + 21][:1]
+
+
 class DataSourceClient:
     """Synchronous client that fetches market data from multiple providers."""
 
@@ -674,6 +689,8 @@ class DataSourceClient:
           recommender to cover each risk tier's DTE window.
         - "iv30": the expiries a constant-maturity 30-day IV needs (the first
           one >= 7 DTE and the two around 30 days; utils/iv_measure.py).
+        - "dte:21-35": every expiration that many days away, or the next one after when there is none
+          (window_expirations) — the recommendations' suggested contracts.
         """
         cache_key = f"options_chain:{ticker}:{mode}"
         cached = self._get_cached(cache_key)
@@ -692,6 +709,8 @@ class DataSourceClient:
                 selected = self._spread_expirations(expirations)
             elif mode == "iv30":
                 selected = pick_iv_expiries(expirations, datetime.now(timezone.utc).date())
+            elif mode.startswith("dte:"):
+                selected = window_expirations(expirations, mode, datetime.now(timezone.utc).date())
             else:
                 selected = list(expirations[:4])
             chains: dict[str, dict[str, list[dict]]] = {}

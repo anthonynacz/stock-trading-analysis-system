@@ -334,6 +334,37 @@ function AlertsPane({
                   />
                 </div>
               )}
+              {a.key === 'exit_watch' && enabled && (
+                <div className="mt-2 ml-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                  <label className="flex items-center gap-2 text-text-secondary">
+                    Drop from best price (%):
+                    <input
+                      type="number"
+                      min={5}
+                      max={90}
+                      value={alerts.exit_drop_pct}
+                      onChange={(e) => patchAlerts('exit_drop_pct', Number(e.target.value))}
+                      className="w-16 bg-page border border-border rounded px-2 py-0.5 text-text-primary font-mono"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-text-secondary">
+                    Days left to expiry:
+                    <input
+                      type="number"
+                      min={0}
+                      max={14}
+                      value={alerts.exit_days_left}
+                      onChange={(e) => patchAlerts('exit_days_left', Number(e.target.value))}
+                      className="w-16 bg-page border border-border rounded px-2 py-0.5 text-text-primary font-mono"
+                    />
+                  </label>
+                  {!(alerts.channel === 'discord' && alerts.discord_webhook_url) && (
+                    <p className="w-full text-amber-400">
+                      These are only sent to Discord. Set the Discord webhook below to receive them.
+                    </p>
+                  )}
+                </div>
+              )}
               {a.key === 'earnings_proximity' && enabled && (
                 <div className="mt-2 ml-7 flex items-center gap-2 text-xs">
                   <span className="text-text-secondary">Days before:</span>

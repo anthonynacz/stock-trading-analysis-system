@@ -17,6 +17,9 @@ Triggers (one entry in alerts_config gates each):
   - radar_entry        — a stock enters the Momentum Radar. Market-wide, not
                          scope-filtered, and NOT scanned here: the radar worker
                          pushes it via dispatch_radar_entries after each tick.
+  - exit_watch         — an open option reached one of the user's exit limits (price,
+                         days left, earnings before expiry). NOT scanned here:
+                         services/exit_watch.py checks every 5 minutes of the session.
 
 Tier gating: an alert fires only if the user's tier permits it
 (`ALERT_KEYS[k].tier_min` from services/preferences.py). Alerts saved by a
@@ -122,6 +125,9 @@ def _format_alert(alert_type: str, ticker: str | None, payload: dict[str, Any]) 
         if link:
             msg += f"\n{link}"
         return msg
+    if alert_type == "exit_watch":
+        from services.exit_watch import message
+        return message(t, payload)
     return f"🔔 **{t}** {alert_type}: {payload}"
 
 
@@ -133,9 +139,14 @@ async def _dispatch_alert(
     ticker: str | None,
     key: str,
     payload: dict[str, Any],
+    *,
+    retry_undelivered: bool = False,
 ) -> bool:
     """Insert into alert_log (dedup) and deliver. Returns True iff a NEW
     alert was recorded (false on dedup hit).
+
+    With `retry_undelivered` (the exit watch) a key whose Discord send failed
+    is sent again and its row updated; True then means it went out this time.
 
     Delivery: Discord webhook when cfg selects it, else email log stub.
     The alert_log row is written either way — `delivered` records whether
@@ -147,11 +158,12 @@ async def _dispatch_alert(
     """
     # Check existence first (cheap; avoids loud rollback log noise on dup)
     existing = await session.execute(
-        select(AlertLog.id).where(
+        select(AlertLog).where(
             AlertLog.user_id == user.id, AlertLog.key == key,
         )
     )
-    if existing.scalars().first() is not None:
+    row = existing.scalars().first()
+    if row is not None and (row.delivered or not retry_undelivered):
         return False
 
     webhook = cfg.get("discord_webhook_url") if cfg.get("channel") == "discord" else None
@@ -170,6 +182,11 @@ async def _dispatch_alert(
             "ALERT_STUB user=%s type=%s ticker=%s key=%s payload=%s",
             user.email, alert_type, ticker, key, payload,
         )
+
+    if row is not None:
+        row.payload, row.delivered, row.delivery_channel = payload, delivered, channel
+        await session.flush()
+        return delivered
 
     log = AlertLog(
         user_id=user.id,

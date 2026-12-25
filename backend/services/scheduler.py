@@ -14,7 +14,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
 
 from db.connection import async_session
-from db.models import PipelineRunLog, UniverseStock
+from db.models import PipelineRunLog, Position, UniverseStock
 from services.analyst_tracker import AnalystTracker
 from services.earnings_calendar import EarningsCalendarService
 from services.news_scanner import NewsScanner
@@ -183,9 +183,11 @@ async def run_pipeline_phase(phase: str) -> None:
 
         elif phase == "earnings":
             active = await watchlist_mgr.get_active_watchlist()
-            active_tickers = [w.ticker for w in active]
+            # Held names too: the exit watch warns when a report falls before an option's expiry.
+            held = await session.execute(select(Position.ticker).where(Position.status == "OPEN"))
+            tickers = sorted({w.ticker for w in active} | {row[0] for row in held.all()})
             earnings_svc = EarningsCalendarService(session, data_client)
-            count = await earnings_svc.refresh_calendar(active_tickers)
+            count = await earnings_svc.refresh_calendar(tickers)
             logger.info("Earnings calendar refresh complete: %d records upserted", count)
 
         elif phase == "news":
@@ -502,6 +504,15 @@ def start_scheduler() -> None:
     scheduler.add_job(
         run_alerts_scan, "cron",
         hour="6-17", minute="*/30", day_of_week=weekdays, id="alerts_scan",
+    )
+
+    # Exit watch: every 5 minutes, open option positions are priced and checked against the owner's exit
+    # limits (drop from the best price, days left, earnings before expiry). Returns at once outside the
+    # regular session, on holidays and in the first 5 minutes (services/exit_watch.py).
+    from services.exit_watch import run_exit_watch
+    scheduler.add_job(
+        run_exit_watch, "cron",
+        hour="9-16", minute="3-58/5", day_of_week=weekdays, id="exit_watch",
     )
 
     # Nightly portfolio P&L snapshot at 16:45 ET, Mon-Fri (after post-close

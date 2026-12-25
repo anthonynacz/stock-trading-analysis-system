@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -55,6 +55,26 @@ RISK_PROFILES = {
         "desc": "OTM strikes, longer DTE. Maximum leverage, lower probability.",
     },
 }
+
+
+def contract_price(contract: dict) -> tuple[float, str | None]:
+    """(premium, basis) of a chain row: the middle of a two-sided quote ("mid"), else the last trade ("last"),
+    which may be days old and must be shown as such; (0, None) without either."""
+    def num(key: str) -> float:
+        v = contract.get(key)
+        return float(v) if isinstance(v, (int, float)) and math.isfinite(v) and v > 0 else 0.0
+    bid, ask, last = num("bid"), num("ask"), num("lastPrice")
+    if bid and ask >= bid:
+        return (bid + ask) / 2, "mid"
+    return (last, "last") if last else (0.0, None)
+
+
+def quote_time(tag: dict | None, now: datetime) -> datetime:
+    """When the chain's quotes were made: MarketData's newest stamp, else the time of the read (Yahoo)."""
+    try:
+        return datetime.strptime(str((tag or {}).get("as_of")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return now
 
 
 class OptionsAnalyzer:
@@ -261,24 +281,26 @@ class OptionsAnalyzer:
         catalyst_type: str | None = None,
         earnings_date: date | str | None = None,
         *,
-        consumer: str | None = None,
+        consumer: str = "engine_contracts",
     ) -> list[dict]:
         """Select best contracts based on direction, IV, and catalyst playbook.
 
-        `consumer` (Research only): the chain is read through MarketData first and its tag is kept in
-        `self.last_quote_source`. The scheduled engine, the intraday rescore and rotation never pass it."""
+        Every expiry inside the playbook's window is read (chain mode "dte:min-max"), MarketData first, Yahoo when
+        it cannot (tag in `self.last_quote_source`). `consumer` "engine_contracts" (scheduled runs, intraday
+        rescore, rotation) reads MarketData's cache only, 1 credit a name; "research" may read live. The premium is
+        the middle of the bid and ask; `price_basis` says "last" when there was no two-sided quote."""
         try:
+            # DTE target range based on catalyst
+            dte_min, dte_max = self._dte_range(catalyst_type, earnings_date)
+
             loop = asyncio.get_event_loop()
-            if consumer is None:
-                chain_data = await loop.run_in_executor(
-                    None, self._data_client.get_options_chain, ticker
-                )
-            else:
-                chain_data = await loop.run_in_executor(
-                    None, lambda: self._data_client.get_options_chain(
-                        ticker, source="marketdata", consumer=consumer)
-                )
-                self.last_quote_source = chain_data.get("quote_source")
+            chain_data = await loop.run_in_executor(
+                None, lambda: self._data_client.get_options_chain(
+                    ticker, mode=f"dte:{dte_min}-{dte_max}", source="marketdata", consumer=consumer)
+            )
+            self.last_quote_source = tag = chain_data.get("quote_source")
+            quoted_at = quote_time(tag, datetime.now(timezone.utc))
+            source = (tag or {}).get("source") or "yahoo"
 
             chains: dict[str, dict[str, list[dict]]] = chain_data.get("chains", {})
             if not chains:
@@ -287,9 +309,6 @@ class OptionsAnalyzer:
             # Determine which side to look at
             side_key = "calls" if direction.upper() == "BULLISH" else "puts"
             is_call = side_key == "calls"
-
-            # DTE target range based on catalyst
-            dte_min, dte_max = self._dte_range(catalyst_type, earnings_date)
 
             # Use a debit spread when the IV cost score says options are pricey or expensive
             if iv_cost is not None and iv_cost >= 60:
@@ -307,7 +326,7 @@ class OptionsAnalyzer:
                     continue
 
                 dte = (exp_date - today).days
-                if dte < dte_min or dte > dte_max:
+                if dte < 1:
                     continue
 
                 for contract in sides.get(side_key, []):
@@ -317,8 +336,8 @@ class OptionsAnalyzer:
 
                     bid = contract.get("bid") or 0
                     ask = contract.get("ask") or 0
-                    premium = contract.get("lastPrice") or ((bid + ask) / 2 if bid and ask else 0)
-                    oi = contract.get("openInterest") or 0
+                    premium, basis = contract_price(contract)
+                    oi = _safe_int(contract.get("openInterest"))
 
                     # Strike filter: ATM (within 2%) or 1-3% OTM
                     pct_from_atm = (strike - current_price) / current_price
@@ -332,11 +351,11 @@ class OptionsAnalyzer:
                             continue
 
                     # Filter: premium < $10, OI > 500, reasonable bid-ask
-                    if premium > 10:
+                    if basis is None or premium > 10:
                         continue
                     if oi < 500:
                         continue
-                    if bid > 0 and ask > 0 and (ask / bid) > 1.15:
+                    if basis == "mid" and (ask / bid) > 1.15:
                         continue
 
                     # Compute greeks via Black-Scholes
@@ -362,6 +381,11 @@ class OptionsAnalyzer:
                         "strike": Decimal(str(strike)),
                         "expiry": exp_date,
                         "premium_estimate": Decimal(str(round(premium, 2))),
+                        "bid": Decimal(str(round(bid, 2))) if basis == "mid" else None,
+                        "ask": Decimal(str(round(ask, 2))) if basis == "mid" else None,
+                        "price_basis": basis,
+                        "quote_source": source,
+                        "quote_at": quoted_at,
                         "delta_estimate": Decimal(str(round(abs(delta_est), 4))),
                         "gamma_estimate": Decimal(str(round(greeks["gamma"], 6))) if greeks["gamma"] else None,
                         "theta_estimate": Decimal(str(round(greeks["theta"], 4))) if greeks["theta"] else None,
