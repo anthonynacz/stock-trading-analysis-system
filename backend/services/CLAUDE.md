@@ -223,10 +223,25 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   contracts tradable, fairly priced and worth buying, judged on the 15:40 ET chain snapshots? Rules in its docstring. The
   owner's limits it uses: $500-1,200 a trade, a 20% trailing stop on the premium, mostly single calls and puts. The
   16:30 run replaces the day's row, so stored contracts were mostly picked from after-hours quotes.
+  **2026-12-25:** 1,457 of 6,541 BUY / SELL recs since April have a contract (22%). Without one on snapshot days (400): 37% had
+  a contract that passes every filter beyond the next 4 expiries, 31% open interest < 500, 20% premium > $10. 89% of stored
+  contracts were picked outside market hours; of 88 with a quote that day the stored premium was below the bid in 32% and
+  above the ask in 24%. A 20% stop: the spread uses a quarter of it, a 1.5% stock move the rest (62% chance within a
+  day). Returns: 38 trades on 9 days, not enough data (held 10 sessions -15%, with the stop -43%, all 38 stopped).
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
-  Known from the code: a moved earnings date leaves its old row, and `get_catalyst_window` takes the earliest; no ratings
-  fetcher fills price targets; `get_recent_ratings`' 48 hours skip Friday's ratings on Monday.
+  **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
+  IV 15:00 vs 15:40 93%. Failed:
+  - Earnings: 23% of past stored dates never happened (a moved date leaves its old row) and `get_catalyst_window` takes the
+    earliest row: 4 of 40 next dates wrong, all too early.
+  - Ratings: no fetcher fills price targets (0%); 53% of rows have no firm or the detection time as their date (fallback
+    providers); only 41% of upgrades / downgrades were still inside `get_recent_ratings`' 48 hours at a run (Friday's are
+    gone on Monday; includes names added late).
+  - Insider: FMP sends "P-Purchase" / "S-Sale", the engine tests for "P" / "S": 0 of 147 recognised. The insider signals
+    that did fire (140 in 90 days) can only come from the Finnhub fallback, whose `share` is documented as the holding
+    after the trade, not its size.
+  - Options: 66% of 09:35 volume readings repeat the previous close, so the 10:00 run's flow signals are yesterday's;
+    85% of recommended names have an IV reading that day.
 
 ## Positions marks (`services/pnl.py`)
 

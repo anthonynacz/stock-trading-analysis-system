@@ -27,6 +27,9 @@ any verdict, and the API labels every reading "not advice". Writes only the `qua
 - `cheap_test.py` → deploy request `cheap-options-test`, read-only: did buying at-the-money straddles read "cheap" make
   money (T1), and more than the day's other names (T2)? Part A model prices over the `iv_daily` history, part B real
   quotes, ask in and bid out. Rules, holding periods and minimum days are fixed in its docstring; do not tune them.
+  **2026-12-25: not enough data.** `iv_daily` starts 2026-11-30 (18 days, Yahoo only, no backfill), so part A had no trades.
+  Part B: 1,697 straddles on 10 entry days (Nov 24 - Dec 9), 10 sessions: cheap -19.9%, fair -23.6%, rich -28.0%
+  (wins 20 / 16 / 13%); cheap minus the rest +4.3%. Median half spread 6.0% of the mid. 60 entry days: about 9 March 2027.
 - Jobs: `python -m quant.run bars|chains|forecast`, scheduled by `services/quant_runner.py`.
   After the close job it also re-runs the evaluation when the scorecard is missing, for another
   `MODEL_VERSION`, or older than `EVALUATION_MAX_AGE_DAYS` (30); logged as `quant_evaluate`.
