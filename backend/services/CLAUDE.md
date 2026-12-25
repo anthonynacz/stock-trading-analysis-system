@@ -223,6 +223,10 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   contracts tradable, fairly priced and worth buying, judged on the 15:40 ET chain snapshots? Rules in its docstring. The
   owner's limits it uses: $500-1,200 a trade, a 20% trailing stop on the premium, mostly single calls and puts. The
   16:30 run replaces the day's row, so stored contracts were mostly picked from after-hours quotes.
+- **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
+  trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
+  Known from the code: a moved earnings date leaves its old row, and `get_catalyst_window` takes the earliest; no ratings
+  fetcher fills price targets; `get_recent_ratings`' 48 hours skip Friday's ratings on Monday.
 
 ## Positions marks (`services/pnl.py`)
 

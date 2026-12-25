@@ -100,6 +100,8 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
     calls cheap made money (model prices over the `iv_daily` history, real quotes from the chain snapshots).
   - `contract-audit` changes nothing: `python -m services.contract_audit`, whether the option contracts attached to
     recommendations are tradable, fairly priced and worth buying.
+  - `source-audit` changes nothing: `python -m services.source_audit`, whether earnings dates, ratings, insider trades,
+    prices and implied vol are right, complete and on time (stored rows, and ~40 names asked live).
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
