@@ -57,6 +57,15 @@ RISK_PROFILES = {
 }
 
 
+# The most one contract may cost to buy, in dollars: the owner's limit per trade is $500 to $1,200.
+MAX_CONTRACT_COST = 1200
+
+
+def volume_note(share: Any) -> str:
+    """Says so when a volume reading is mostly the previous session's (OptionsSnapshot.volume_today_share)."""
+    return " (previous session's volume)" if share is not None and float(share) < 0.5 else ""
+
+
 def contract_price(contract: dict) -> tuple[float, str | None]:
     """(premium, basis) of a chain row: the middle of a two-sided quote ("mid"), else the last trade ("last"),
     which may be days old and must be shown as such; (0, None) without either."""
@@ -205,6 +214,7 @@ class OptionsAnalyzer:
                 unusual_activity=has_unusual,
                 unusual_activity_detail=unusual_detail,
                 iv_score=iv_score_value,
+                volume_today_share=_safe_decimal(chain_data.get("volume_today_share")),
             )
 
             self._session.add(snapshot)
@@ -310,11 +320,9 @@ class OptionsAnalyzer:
             side_key = "calls" if direction.upper() == "BULLISH" else "puts"
             is_call = side_key == "calls"
 
-            # Use a debit spread when the IV cost score says options are pricey or expensive
-            if iv_cost is not None and iv_cost >= 60:
-                strategy = "CALL_DEBIT_SPREAD" if is_call else "PUT_DEBIT_SPREAD"
-            else:
-                strategy = "NAKED_CALL" if is_call else "NAKED_PUT"
+            # One contract, bought outright. (Until 2026-12-25 pricey options were labelled a debit spread, but no
+            # second contract was ever chosen, so the label promised a protection the suggestion did not have.)
+            strategy = "NAKED_CALL" if is_call else "NAKED_PUT"
 
             today = date.today()
             candidates: list[dict] = []
@@ -350,8 +358,8 @@ class OptionsAnalyzer:
                         if pct_from_atm > 0.02 or pct_from_atm < -0.03:
                             continue
 
-                    # Filter: premium < $10, OI > 500, reasonable bid-ask
-                    if basis is None or premium > 10:
+                    # Filter: what it costs to buy, OI > 500, reasonable bid-ask
+                    if basis is None or (ask if basis == "mid" else premium) * 100 > MAX_CONTRACT_COST:
                         continue
                     if oi < 500:
                         continue
@@ -373,7 +381,7 @@ class OptionsAnalyzer:
                         breakeven = strike - premium
 
                     strategy_rationale = self._build_rationale(
-                        strategy, iv_cost, catalyst_type, dte, direction
+                        iv_cost, catalyst_type, dte, direction
                     )
 
                     candidates.append({
@@ -880,7 +888,6 @@ class OptionsAnalyzer:
 
     @staticmethod
     def _build_rationale(
-        strategy: str,
         iv_cost: int | None,
         catalyst_type: str | None,
         dte: int,
@@ -889,12 +896,12 @@ class OptionsAnalyzer:
         """Build a human-readable strategy rationale."""
         parts: list[str] = []
 
-        if "SPREAD" in strategy:
-            parts.append(f"IV cost score {iv_cost} is pricey (>= 60); using debit spread to reduce vega risk")
-        elif iv_cost is None:
-            parts.append("IV cost unknown (no clean IV reading); naked option provides full delta exposure")
+        if iv_cost is None:
+            parts.append("Single option; IV cost unknown (no clean IV reading)")
+        elif iv_cost >= 60:
+            parts.append(f"Single option; options are pricey now (IV cost score {iv_cost}), so a fall in IV would hurt it")
         else:
-            parts.append(f"IV cost score {iv_cost} is moderate; naked option provides full delta exposure")
+            parts.append(f"Single option; IV cost score {iv_cost} is not high")
 
         if catalyst_type:
             parts.append(f"catalyst: {catalyst_type}")

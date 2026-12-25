@@ -417,6 +417,8 @@ class AnalystRating(Base):
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     impact_score: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 2))
     source_url: Mapped[Optional[str]] = mapped_column(Text)
+    # fmp, finnhub (scored) or yahoo (shown only); NULL before 2026-12-25 = a scored feed
+    source: Mapped[Optional[str]] = mapped_column(String(10))
 
 
 # ── Earnings calendar ────────────────────────────────────────────────────────
@@ -527,6 +529,8 @@ class OptionsSnapshot(Base):
     total_put_oi: Mapped[Optional[int]] = mapped_column(Integer)
     unusual_activity: Mapped[bool] = mapped_column(Boolean, default=False)
     unusual_activity_detail: Mapped[Optional[str]] = mapped_column(Text)
+    # Share of the volume above from contracts traded that day; low = the previous session's. NULL = not known.
+    volume_today_share: Mapped[Optional[Decimal]] = mapped_column(Numeric(4, 3))
     # IV cost score (utils/iv_score.py) from the latest clean iv_daily reading. Added by c9e4b2a7d315.
     iv_score: Mapped[Optional[dict]] = mapped_column(JSON)
 

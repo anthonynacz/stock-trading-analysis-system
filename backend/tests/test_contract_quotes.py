@@ -4,11 +4,12 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, timedelta, timezone
 
+import pandas as pd
 import pytest
 
-from services.options_analyzer import OptionsAnalyzer, contract_price
+from services.options_analyzer import OptionsAnalyzer, contract_price, volume_note
 from services.recommendation_engine import choose_contracts
-from utils.data_sources import window_expirations
+from utils.data_sources import volume_today_share, window_expirations
 from utils.marketdata_options import select_expiries
 
 T = date(2026, 12, 25)
@@ -75,3 +76,25 @@ def test_a_later_run_without_quotes_keeps_the_days_quoted_contracts(action, new,
 def test_old_contracts_without_a_quote_are_not_kept():
     old = [{"contract_type": "CALL", "price_basis": None, "expiry": T + timedelta(days=28)}]
     assert choose_contracts([], old, "BUY", T) == []
+
+
+def test_a_contract_may_cost_the_owners_limit_and_is_never_called_a_spread():
+    assert len(pick(Client([row(bid=11.6, ask=12.0)]))) == 1                    # $1,200 to buy
+    assert pick(Client([row(bid=11.8, ask=12.1)])) == []
+    assert pick(Client([row(bid=0, ask=0, lastPrice=12.5)])) == []
+    [got] = asyncio.run(OptionsAnalyzer(None, Client([row()])).select_optimal_contracts("AAA", "BULLISH", 75, 100.0))
+    assert got["strategy"] == "NAKED_CALL" and "pricey" in got["strategy_rationale"]
+    assert "spread" not in got["strategy_rationale"]
+
+
+def test_morning_volume_is_recognised_as_the_previous_sessions():
+    def table(*rows):
+        return pd.DataFrame(rows, columns=["volume", "lastTradeDate"])
+    old, new = pd.Timestamp("2026-12-24 17:59", tz="UTC"), pd.Timestamp("2026-12-28 14:34", tz="UTC")
+    day = date(2026, 12, 28)
+    share = volume_today_share([table((900, old), (float("nan"), new)), table((100, new))], day)
+    assert share == 0.1 and "previous session" in volume_note(share)
+    assert volume_today_share([table((5, new))], day) == 1.0 and volume_note(1.0) == "" == volume_note(None)
+    assert volume_today_share([table()], day) is None and volume_today_share([None], day) is None
+    late = pd.Timestamp("2026-12-29 00:30", tz="UTC")                           # 19:30 in New York: still the 28th
+    assert volume_today_share([table((5, late))], day) == 1.0

@@ -78,6 +78,7 @@ The Dashboard has the following sections (recommendations are the primary view; 
   - `IvScorePanel` lists the parts, inputs and notes; the `full` variant is for the Options Lab.
   - Text helpers live in `utils/ivScore.ts`.
   - Used on the Options Flow row, the Radar badge and details, the Options Lab tile and breakdown, and `IvHistoryChart` (GET /api/options/{ticker}/iv-history). Bands mirror `backend/utils/iv_score.py`.
+- **Analysts and insiders**: `AnalystInsiderPanel` (TickerDetail, ResearchDetail; GET /api/analysts/{ticker}): rating and price-target changes and open-market insider trades, 90 days. Mostly not scored (`backend/services/CLAUDE.md` § analyst_tracker). `OptionsFlowSection` says when the volume is the previous session's (`volume_today_share` < 0.5).
 - **Date navigation**: Historical dates poll-disabled, driven from `watchlist_daily_snapshot`. Today drives from active watchlist + snapshot overlay.
 
 ## Quote source markers

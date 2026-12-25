@@ -12,6 +12,7 @@ import { ScoreNote } from './ui/ScoreNote';
 import { SignalBullet } from './SignalBullet';
 import { OptionsFlowSection, StatRow, type Sentiment } from './OptionsFlowSection';
 import { SuggestedOptionsList } from './SuggestedOptionsList';
+import { AnalystInsiderPanel } from './AnalystInsiderPanel';
 import StrikeRecommender from './StrikeRecommender';
 import TrendChart from './TrendChart';
 import DayComparison from './DayComparison';
@@ -367,6 +368,8 @@ export default function ResearchDetail({ result, onClose, onReanalyze, analyzing
             <SuggestedOptionsList options={result.suggested_options} />
           </div>
         )}
+
+        <AnalystInsiderPanel ticker={result.ticker} />
 
         {/* Day-by-Day comparison */}
         <div className="border-t border-border/40 pt-3">

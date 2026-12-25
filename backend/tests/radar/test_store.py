@@ -763,6 +763,8 @@ FAST_QUOTES_REVISION = "e4b9d2f6a170"  # radar_runtime.fast_quotes (radar/live.p
 SHADOW_REVISION = "c3d8f1a6b402"      # radar_option_shadow (radar/shadow.py, the source study)
 NEWS_ORIGIN_REVISION = "f2b8c4d6a913"  # market_news.provider / kind / is_extra (services/news_extras.py)
 CONTRACT_QUOTES_REVISION = "b6d1f3a8c524"  # suggested_options quotes + positions.peak_price (services/exit_watch.py)
+RATING_SOURCE_REVISION = "d4a7e2c91b63"  # analyst_ratings.source (services/analyst_tracker.py)
+VOLUME_SHARE_REVISION = "e8b3c5d17f20"  # options_snapshots.volume_today_share
 
 
 def _migration_sql(*, raw: bool = False, migrations: tuple[Path, ...] = MIGRATIONS) -> list[str]:
@@ -1022,7 +1024,9 @@ def test_migration_is_the_single_head_after_recommendation_outcomes() -> None:
     assert scripts.get_revision(SHADOW_REVISION).down_revision == FAST_QUOTES_REVISION     # radar_option_shadow
     assert scripts.get_revision(NEWS_ORIGIN_REVISION).down_revision == SHADOW_REVISION   # market_news origin
     assert scripts.get_revision(CONTRACT_QUOTES_REVISION).down_revision == NEWS_ORIGIN_REVISION
-    assert scripts.get_heads() == [CONTRACT_QUOTES_REVISION]
+    assert scripts.get_revision(RATING_SOURCE_REVISION).down_revision == CONTRACT_QUOTES_REVISION
+    assert scripts.get_revision(VOLUME_SHARE_REVISION).down_revision == RATING_SOURCE_REVISION
+    assert scripts.get_heads() == [VOLUME_SHARE_REVISION]
 
 
 def test_session_tickers_lists_every_name_with_rows_or_events_in_the_session(radar_store):

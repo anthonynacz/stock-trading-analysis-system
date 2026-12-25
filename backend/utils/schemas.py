@@ -116,6 +116,30 @@ class AnalystRatingResponse(BaseModel):
     published_at: Optional[datetime] = None
     impact_score: Optional[Decimal] = None
     source_url: Optional[str] = None
+    source: Optional[str] = None
+
+
+class InsiderTrade(BaseModel):
+    date: date
+    name: str
+    title: str = ""
+    side: str                       # BUY / SELL, open market only
+    value: Optional[float] = None
+
+
+class InsiderSummary(BaseModel):
+    days: int
+    buyers: int
+    sellers: int
+    bought: float
+    sold: float
+    latest: list[InsiderTrade]
+
+
+class AnalystInsiderResponse(BaseModel):
+    ticker: str
+    ratings: list[AnalystRatingResponse]
+    insiders: Optional[InsiderSummary] = None      # None: the provider did not answer
 
 
 class EarningsCalendarResponse(BaseModel):
@@ -193,6 +217,7 @@ class OptionsSnapshotResponse(BaseModel):
     total_put_volume: Optional[int] = None
     unusual_activity: Optional[bool] = None
     unusual_activity_detail: Optional[str] = None
+    volume_today_share: Optional[Decimal] = None  # below 0.5: the volume is mostly the previous session's
 
 
 class SuggestedOptionResponse(BaseModel):

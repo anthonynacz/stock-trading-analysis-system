@@ -50,7 +50,7 @@ BUDGET = (500, 1200)             # USD per trade
 STOP = 0.20
 HOLD, SHORT_HOLD = 10, 5
 MIN_DAYS = 60
-MAX_PREMIUM, MIN_OI, MAX_ASK_BID = 10, 500, 1.15   # select_optimal_contracts' filters
+MAX_PREMIUM, MIN_OI, MAX_ASK_BID = 10, 500, 1.15   # select_optimal_contracts' filters up to 2026-12-25 (then $12 to buy)
 GATES = ("no expiry in the window", "no strike near the price", "premium above $10", "open interest below 500",
          "spread too wide", "passed every filter: outside the next 4 expiries")
 TIME_LIMIT_S = 600

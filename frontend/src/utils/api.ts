@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type {
+  AnalystInsider,
   BreakingNewsItem,
   IvHistoryPoint,
   WatchlistItem,
@@ -129,7 +130,7 @@ const OPT_NUMERIC = [
   'strike', 'premium_estimate', 'delta_estimate', 'breakeven_price', 'bid', 'ask',
 ];
 const OPTIONS_SNAPSHOT_NUMERIC = [
-  'stock_price', 'iv_rank', 'iv_percentile', 'put_call_ratio',
+  'stock_price', 'iv_rank', 'iv_percentile', 'put_call_ratio', 'volume_today_share',
 ];
 
 function parseSuggestedOptions(list: SuggestedOption[]): SuggestedOption[] {
@@ -187,6 +188,12 @@ export const getOptions = (ticker: string) =>
   api
     .get<OptionsSnapshot>(`/options/${ticker}`)
     .then((r) => parseNumericFields(r.data, OPTIONS_SNAPSHOT_NUMERIC));
+
+export const getAnalystsAndInsiders = (ticker: string) =>
+  api.get<AnalystInsider>('/analysts/' + encodeURIComponent(ticker)).then((r) => ({
+    ...r.data,
+    ratings: r.data.ratings.map((x) => parseNumericFields(x, ['previous_pt', 'new_pt'])),
+  }));
 
 export const getStatus = () =>
   api.get<SystemStatus>('/status').then((r) => r.data);

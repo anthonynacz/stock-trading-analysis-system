@@ -31,6 +31,7 @@ def _jsonable(obj):
         return [_jsonable(v) for v in obj]
     return obj
 from db.models import (
+    AnalystRating,
     UserPreferences,
     DeepOptionsAnalysis,
     IvDaily,
@@ -59,6 +60,7 @@ from services.earnings_calendar import next_earnings, report_before_expiry
 from services.exit_watch import Limits, best_price, exit_level, is_open_option, limits as exit_limits, price_paid
 from utils.data_sources import DataSourceClient
 from utils.schemas import (
+    AnalystInsiderResponse,
     CandidateApproveRequest,
     CatalystResponse,
     DeepOptionsAnalysisResponse,
@@ -1255,6 +1257,30 @@ async def get_breaking_news_route(
     revision diff when that headline triggered a rescore."""
     from services.breaking_news import get_breaking_news
     return await get_breaking_news(db, user.id, hours, limit)
+
+
+# ── Analysts and insiders (page context) ───────────────────────────────
+
+
+@router.get("/analysts/{ticker}", response_model=AnalystInsiderResponse)
+async def get_analysts_and_insiders(ticker: str, db: AsyncSession = Depends(get_db)):
+    """Rating and price-target changes of the last 90 days, and open-market insider trades of the last 90."""
+    import asyncio
+
+    from services.analyst_tracker import insider_summary, merge_for_display
+
+    ticker = ticker.strip().upper()
+    now = datetime.now(timezone.utc)
+    rows = (await db.execute(select(AnalystRating).where(
+        AnalystRating.ticker == ticker, AnalystRating.published_at >= now - timedelta(days=90)))).scalars().all()
+    # An empty list is a provider that did not answer: a listed company always has some filing.
+    trades: list[dict] | None
+    try:
+        trades = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+            None, DataSourceClient().get_insider_trades, ticker), 20)
+    except Exception:  # noqa: BLE001 - the ratings are still worth showing
+        trades = None
+    return {"ticker": ticker, "ratings": merge_for_display(list(rows)), "insiders": insider_summary(trades or None, now.date())}
 
 
 # ── Catalysts ───────────────────────────────────────────────────────────────

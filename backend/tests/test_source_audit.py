@@ -100,7 +100,7 @@ def test_planted_faults_are_found(db):
     assert path.read_bytes() == before
     got = {k: (c["ok"], c["n"]) for k, c in r["checks"].items()}
     assert got == {"E1": (0, 1), "E2": (1, 2), "E3": (1, 1), "R1": (1, 2), "R2": (0, 2), "R3": (1, 2), "R4": (1, 1),
-                   "I1": (2, 6), "P1": (1, 2), "P2": (1, 1), "V1": (1, 1), "V2": (1, 2), "F1": (0, 1)}
+                   "I1": (6, 6), "P1": (1, 2), "P2": (1, 1), "V1": (1, 1), "V2": (1, 2), "F1": (0, 1)}
     assert r["info"]["E1 wrong: too early"] == 1 and r["info"]["yahoo failed: RuntimeError"] == 1
     assert r["info"]["recommendations with 'Insider Selling'"] == 1
     assert all(c["verdict"] == "NOT ENOUGH DATA" for c in r["checks"].values())

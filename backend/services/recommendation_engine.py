@@ -24,11 +24,11 @@ from db.models import (
     SuggestedOption,
     UniverseStock,
 )
-from services.analyst_tracker import AnalystTracker
+from services.analyst_tracker import AnalystTracker, scored_only
 from services.earnings_calendar import EarningsCalendarService, next_earnings, report_before_expiry
 from services.iv_collector import iv30_change
 from services.news_scanner import NewsScanner
-from services.options_analyzer import OptionsAnalyzer
+from services.options_analyzer import OptionsAnalyzer, volume_note
 from utils.data_sources import DataSourceClient
 from utils.geopolitical import detect_and_score
 
@@ -252,6 +252,8 @@ class RecommendationEngine:
                 "total_put_volume": options_snapshot.total_put_volume,
                 "unusual_activity": options_snapshot.unusual_activity,
                 "unusual_activity_detail": options_snapshot.unusual_activity_detail,
+                "volume_today_share": (float(options_snapshot.volume_today_share)
+                                       if options_snapshot.volume_today_share is not None else None),
                 "iv_score": options_snapshot.iv_score,
             }
 
@@ -669,6 +671,7 @@ class RecommendationEngine:
             .where(
                 AnalystRating.ticker == ticker,
                 AnalystRating.published_at >= cutoff,
+                scored_only(),
             )
             .order_by(AnalystRating.published_at.desc())
         )
@@ -1266,7 +1269,9 @@ class RecommendationEngine:
         if options_snapshot:
             iv_cost = _iv_cost(options_snapshot)
 
-            # Compare today's volume against historical average (last 20 days)
+            # Compare the reading's volume against the historical average (last 20 days). In the morning it is
+            # still the previous session's: the points stay (an input of docs/score-v2-test.md), the text says so.
+            vol_note = volume_note(options_snapshot.volume_today_share)
             total_call = options_snapshot.total_call_volume or 0
             total_put = options_snapshot.total_put_volume or 0
             hist_avg_call, hist_avg_put = await self._get_historical_avg_volume(ticker)
@@ -1277,7 +1282,7 @@ class RecommendationEngine:
                 signals.append({
                     "signal": "Unusual Call Volume",
                     "points": 15,
-                    "detail": f"Call volume {total_call:,} vs 20d avg {hist_avg_call:,.0f} ({total_call / hist_avg_call:.1f}x)",
+                    "detail": f"Call volume {total_call:,} vs 20d avg {hist_avg_call:,.0f} ({total_call / hist_avg_call:.1f}x){vol_note}",
                 })
 
             # Smart-Money Positioning (3-day sustained flow + clean IV30 rising 10%+ in ~5 days)
@@ -1305,7 +1310,7 @@ class RecommendationEngine:
                 signals.append({
                     "signal": "Unusual Put Volume",
                     "points": -15,
-                    "detail": f"Put volume {total_put:,} vs 20d avg {hist_avg_put:,.0f} ({total_put / hist_avg_put:.1f}x)",
+                    "detail": f"Put volume {total_put:,} vs 20d avg {hist_avg_put:,.0f} ({total_put / hist_avg_put:.1f}x){vol_note}",
                 })
 
             # Put/Call OI skew
@@ -1975,6 +1980,10 @@ class RecommendationEngine:
         sell_count = 0
 
         for trade in trades:
+            # FMP's trades were never recognised here before 2026-12-25 ("P-Purchase" is not "P"). They are shown on the
+            # ticker panel, not scored, until a test on new dates says they predict something.
+            if trade.get("source") == "fmp":
+                continue
             trade_date = trade.get("date", "")
             if trade_date < cutoff:
                 continue

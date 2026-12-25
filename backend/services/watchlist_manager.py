@@ -49,6 +49,7 @@ from db.models import (
     WatchlistDailySnapshot,
 )
 from radar.calendar_nyse import ET, is_trading_day
+from services.analyst_tracker import scored_only
 from services.earnings_calendar import EarningsCalendarService
 from services.unusual_options import get_unusual_options_tickers
 from utils.data_sources import DataSourceClient
@@ -353,7 +354,7 @@ class WatchlistManager:
             return {}
         result = await self._session.execute(
             select(AnalystRating.ticker, sa_func.max(AnalystRating.published_at))
-            .where(AnalystRating.ticker.in_(tickers))
+            .where(AnalystRating.ticker.in_(tickers), scored_only())
             .group_by(AnalystRating.ticker)
         )
         return {

@@ -14,6 +14,7 @@ import { SignalBullet } from './SignalBullet';
 import { OptionsFlowSection, StatRow, type Sentiment } from './OptionsFlowSection';
 import { SuggestedOptionsList } from './SuggestedOptionsList';
 import { RevisionBadge } from './RecommendationCard';
+import { AnalystInsiderPanel } from './AnalystInsiderPanel';
 import StrikeRecommender from './StrikeRecommender';
 import TrendChart from './TrendChart';
 import DayComparison from './DayComparison';
@@ -225,6 +226,8 @@ function TickerDetail({ ticker, companyName, selectedDate, onClose, rotationProt
               <SuggestedOptionsList options={rec.suggested_options} />
             </div>
           )}
+
+          <AnalystInsiderPanel ticker={ticker} />
 
           {/* Day-by-Day comparison */}
           <div className="border-t border-border/40 pt-3">

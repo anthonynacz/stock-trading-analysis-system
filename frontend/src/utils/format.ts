@@ -64,6 +64,14 @@ export function fmtMarketCap(v: Num): string {
   return `$${v.toLocaleString('en-US')}`;
 }
 
+/** A dollar amount in short form: $850, $42K, $1.2M. */
+export function fmtUsdShort(v: Num, fallback = DASH): string {
+  if (isMissing(v)) return fallback;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e3) return `$${Math.round(v / 1e3)}K`;
+  return `$${Math.round(v)}`;
+}
+
 /** Option delta; 2dp by default (StrikeRecommender may pass 3). */
 export function fmtDelta(v: Num, digits = 2, fallback = DASH): string {
   return fmtNum(v, digits, fallback);
