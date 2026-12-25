@@ -8,10 +8,11 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import AnalystRating
+from radar import calendar_nyse as nyse
 from utils.data_sources import DataSourceClient
 from utils.scoring import calculate_impact_score, classify_rating_type, get_firm_tier
 
@@ -22,6 +23,25 @@ def scored_only():
     """The rows a score may read. Yahoo's (price targets, more firms) are shown only, until a test on new dates says
     they predict something: every score reader of `analyst_ratings` uses this condition."""
     return AnalystRating.source.is_distinct_from("yahoo")
+
+
+LATE_SESSIONS = 5       # a rating that reached us late still counts when it is dated within this many sessions
+
+
+def recent_window(now: datetime) -> tuple[datetime, datetime]:
+    """(start of the previous trading session's date, start of the date LATE_SESSIONS sessions back).
+
+    The feeds date a rating by day (00:00 UTC). Counting 48 hours lost Friday's ratings on Monday, and every rating
+    a feed published a day or two late."""
+    today = now.astimezone(nyse.ET).date()
+    days = [s.day for s in nyse.previous_sessions(today, LATE_SESSIONS)]
+    return tuple(datetime(d.year, d.month, d.day, tzinfo=timezone.utc) for d in (days[-1], days[0]))
+
+
+def is_recent(published: datetime, detected: datetime, now: datetime) -> bool:
+    """Dated today or in the previous session, or first seen since then and not older than LATE_SESSIONS sessions."""
+    prev, late = recent_window(now)
+    return published >= prev or (detected >= prev and published >= late)
 
 
 def _firm_key(name: str) -> str:
@@ -190,36 +210,20 @@ class AnalystTracker:
     # Queries
     # ------------------------------------------------------------------ #
 
-    async def get_recent_ratings(
-        self, ticker: str | None = None, hours: int = 48
-    ) -> list[AnalystRating]:
-        """Return the scored ratings of the last *hours*, optionally filtered by ticker.
-
-        Results are ordered by ``published_at`` descending.
-        """
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(hours=hours)
+    async def get_recent_ratings(self, ticker: str | None = None) -> list[AnalystRating]:
+        """The scored ratings a recommendation reads (`is_recent`, in SQL), newest first."""
+        prev, late = recent_window(datetime.now(tz=timezone.utc))
         stmt = (
             select(AnalystRating)
-            .where(AnalystRating.published_at >= cutoff, scored_only())
+            .where(
+                or_(AnalystRating.published_at >= prev,
+                    and_(AnalystRating.detected_at >= prev, AnalystRating.published_at >= late)),
+                scored_only(),
+            )
             .order_by(AnalystRating.published_at.desc())
         )
         if ticker is not None:
             stmt = stmt.where(AnalystRating.ticker == ticker)
 
-        result = await self._session.execute(stmt)
-        return list(result.scalars().all())
-
-    async def get_tier_changes(self, hours: int = 48) -> list[AnalystRating]:
-        """Return only TIER_CHANGE ratings from the last *hours*."""
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(hours=hours)
-        stmt = (
-            select(AnalystRating)
-            .where(
-                AnalystRating.published_at >= cutoff,
-                AnalystRating.rating_type == "TIER_CHANGE",
-                scored_only(),
-            )
-            .order_by(AnalystRating.published_at.desc())
-        )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())

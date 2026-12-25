@@ -16,7 +16,7 @@ RATINGS   R1 Yahoo's upgrades and downgrades of the last 90 days that are stored
           R2 stored ratings of the last 90 days that carry a price target: 50% (Yahoo publishes them).
           R3 ratings with a real publication date: no blank firm and not dated at the second they were detected: 98%.
           R4 upgrades and downgrades that some recommendation run (10:00, 16:30 ET, weekdays) could still see inside its
-             48-hour window once detected: 95%.
+             window (analyst_tracker.is_recent) once detected: 95%.
 INSIDER   I1 FMP's open-market purchases and sales of the last 30 days that the engine's test ("P" / "S" exactly)
              recognises: 95%.
 PRICES    P1 the price stored with a recommendation lies inside that day's range (+-0.5%): 98%.
@@ -42,7 +42,9 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from radar import calendar_nyse as nyse
 from services import signal_report as sr
+from services.analyst_tracker import is_recent
 from utils.data_sources import insider_side
 
 SAMPLE = 40
@@ -118,7 +120,7 @@ def seen_by_a_run(published: datetime, detected: datetime) -> bool:
             for t in RUNS:
                 run = datetime.combine(day, t, ET)
                 if run >= detected:
-                    return published >= run - timedelta(hours=48)      # later runs see less
+                    return is_recent(published, detected, run)         # later runs see less
     return False
 
 
@@ -170,6 +172,7 @@ def stored_checks(engine, today: date, T: Tally, info: dict) -> dict[str, Any]:
         T.add("R3", not fake)
         if kind == "TIER_CHANGE" and not fake and (dt - p).days < 7:          # older ones came with a name's first fetch
             T.add("R4", seen_by_a_run(p, dt))
+            info[f"upgrades and downgrades first seen {min(5, (dt.astimezone(ET).date() - p.date()).days)} day(s) after their date"] += 1
     names = Counter()
     for t, d, px, signals in recs:
         names[t] += 1
@@ -187,6 +190,8 @@ def stored_checks(engine, today: date, T: Tally, info: dict) -> dict[str, Any]:
     for t, d, _, _ in recs:
         if d in last20:
             T.add("V2", (t, d) in iv)
+            if (t, d) not in iv:
+                info["no implied vol: " + ("half day" if d in nyse.EARLY_CLOSES else "other day")] += 1
     for t, rows in vols.items():
         for (a0, v0), (a1, v1) in zip(rows, rows[1:]):
             if a0.time() >= time(16, 0) and time(9, 30) <= a1.time() <= time(10, 0) and 0 < (a1.date() - a0.date()).days <= 4 and v0:

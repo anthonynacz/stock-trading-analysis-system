@@ -32,7 +32,7 @@ The daily workflow runs as a phased pipeline orchestrated by APScheduler in `sch
 
 ## IV cost score (daily capture + rules)
 
-`services/iv_collector.py` runs the `iv_capture` cron at 15:00 ET, only while the regular session is open (`capture_skip_reason`: holidays, weekends and early-close days skip it; the loop stops at the close, counted as `after_close`). An on-demand reading (`score_for_ticker`) is also taken only during the session.
+`services/iv_collector.py` runs the `iv_capture` cron at 15:00 ET, only while the regular session is open (`capture_skip_reason`; the loop stops at the close, counted as `after_close`); early-close days get theirs at 12:00 (`run_iv_capture_early_close`). Names without a reading are tried once more 5 minutes after the first pass; the run's meta lists what is still `missing`. An on-demand reading (`score_for_ticker`) is also taken only during the session.
 - **Universe:** the watchlist, open positions, research tickers of the last 30 days and the Radar universe (`radar/universe.py`), about 550 tickers and about 25 minutes of yfinance calls (blocking calls in the default executor, one at a time). It shares Yahoo with the quant chains job at 15:40 ET and the radar worker's 5-minute chains: a capture running past 15:40 overlaps the quant job.
 - **Output:** one `iv_daily` row each (IV30, front IV, HV20, HV60), logged to `pipeline_run_log` as phase `iv_capture`.
 - **Rules that read the score** (`utils/iv_score.py`, design in `docs/iv-score-design.md`):
@@ -62,7 +62,7 @@ API: `POST /api/watchlist/rotate-out/{preview,commit}` + `GET .../status` (see `
 
 Signals are stacked across eight categories. Classification thresholds: ≥60 STRONG_BUY, 30-59 BUY, -15 to 29 HOLD, -30 to -16 SELL, ≤-31 STRONG_SELL.
 
-**Analyst signals**: T1/T2/T3 upgrades (+15 to +40) / downgrades (-15 to -40), PT raises (+10/+15) / cuts (-10/-15). **Analyst Revision Cluster** (+10/+15 or -10/-15): ≥2 distinct T1/T2 firms acting bullish (or bearish) within the last 14 days — captures sustained positioning shifts rather than single-firm reactions.
+**Analyst signals** (ratings dated today or in the previous session, or first seen since then and at most 5 sessions old: `analyst_tracker.is_recent`): T1/T2/T3 upgrades (+15 to +40) / downgrades (-15 to -40), PT raises (+10/+15) / cuts (-10/-15). **Analyst Revision Cluster** (+10/+15 or -10/-15): ≥2 distinct T1/T2 firms acting bullish (or bearish) within the last 14 days — captures sustained positioning shifts rather than single-firm reactions.
 **Earnings signals**: Beat (+20), Beat+Raised (+30), Miss (-20), Miss+Lowered (-30), Active Catalyst Window (+5). Window spans **T-14 to T+10** (ACTIVE) — extended from T-7 to get ahead of IV expansion / institutional positioning typically seen 10-14 days pre-earnings.
 **Technical signals**: RSI oversold/overbought (±10/±15), price vs 50d SMA (±10), price vs 200d SMA (±5), 5d/20d momentum (±10), volume-confirmed moves (±10), short squeeze setup (+15), high short interest (-5).
 **Drawdown signals**: Sharp 1d drop >5% (-15), rapid 2d drawdown >7% (-20), rapid 3d drawdown >10% (-15), distribution/heavy selling volume (-10). These fire independently and stack.
@@ -244,8 +244,9 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
     earliest row: 4 of 40 next dates wrong, all too early. Fixed in code 2026-12-25 (item 3 above); re-run
     `source-audit` after a deploy and an earnings phase.
   - Ratings: no fetcher filled price targets (0%) and 53% of rows had no firm or the detection time as their date (the
-    old Yahoo summary fallback, removed 2026-12-25; targets now come from Yahoo's history, display only). Still open: only 41% of upgrades / downgrades were still inside `get_recent_ratings`' 48 hours at a run (Friday's are
-    gone on Monday; includes names added late).
+    old Yahoo summary fallback, removed 2026-12-25; targets now come from Yahoo's history, display only). Only
+    41% of upgrades / downgrades were still inside the old 48-hour window at a run (Friday's gone on Monday, late feeds);
+    replaced 2026-12-25 by `is_recent`. Re-run `source-audit` after a week: R4 and its days-late counts.
   - Insider: FMP sends "P-Purchase" / "S-Sale", the engine tested for "P" / "S": 0 of 147 recognised. Now read by
     `data_sources.insider_side` and shown, but FMP trades add **no points** until a test supports them
     (`_check_insider_activity` skips `source == "fmp"`). Finnhub trades still score; their size is now `change`, not
@@ -253,7 +254,8 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   - Options: 66% of 09:35 volume readings repeat the previous close, so the 10:00 run's flow signals are yesterday's.
     Since 2026-12-25 `options_snapshots.volume_today_share` measures it (contracts last traded that day) and the page and
     signal text say "previous session's" below 0.5; the points are unchanged (an input of `docs/score-v2-test.md`);
-    85% of recommended names have an IV reading that day.
+    85% of recommended names have an IV reading that day (the 15:00 run missed both half days of the 20 sessions; 12:00 run
+    and second try added 2026-12-25).
 
 ## Positions marks (`services/pnl.py`)
 

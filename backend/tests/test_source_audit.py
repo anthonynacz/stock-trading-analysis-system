@@ -38,11 +38,12 @@ def test_a_stale_earnings_date_wins_the_engine_pick():
     assert sa.engine_pick([TODAY - timedelta(days=4), TODAY + timedelta(days=9)], TODAY) == TODAY - timedelta(days=4)
 
 
-def test_a_friday_rating_found_on_monday_is_lost():
+def test_a_friday_rating_found_on_monday_is_seen():
     friday = datetime(2026, 12, 11, tzinfo=UTC)
-    assert not sa.seen_by_a_run(friday, et(2026, 12, 14, 6, 0))          # Monday 10:00 looks back to Saturday
+    assert sa.seen_by_a_run(friday, et(2026, 12, 14, 6, 0))              # 48 hours used to look back to Saturday only
     assert sa.seen_by_a_run(friday, et(2026, 12, 11, 11, 0))             # found the same day: the 16:30 run sees it
-    assert not sa.seen_by_a_run(friday, et(2026, 12, 11, 17, 0))
+    assert sa.seen_by_a_run(friday, et(2026, 12, 11, 17, 0))
+    assert not sa.seen_by_a_run(datetime(2026, 12, 4, tzinfo=UTC), et(2026, 12, 14, 6, 0))      # found six sessions late
 
 
 @pytest.fixture
