@@ -270,6 +270,8 @@ class SystemStatusResponse(BaseModel):
     active_watchlist_count: int
     last_refresh: dict[str, Optional[datetime]]
     version: str
+    last_backup: Optional[datetime] = None       # newest database backup (scripts/db-backup.sh)
+    backup_late: Optional[bool] = None           # None: no backup folder configured here
 
 
 class StrikeRecommendation(BaseModel):

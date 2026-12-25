@@ -349,6 +349,9 @@ export interface SystemStatus {
   active_watchlist_count: number;
   last_refresh: Record<string, string | null>;
   version: string;
+  /** Newest database backup; backup_late is null where none is configured. */
+  last_backup?: string | null;
+  backup_late?: boolean | null;
 }
 
 export interface PipelineRunStatus {

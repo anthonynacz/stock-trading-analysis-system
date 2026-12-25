@@ -138,6 +138,27 @@ changed (`docker compose restart` would keep the old environment). Removing the 
 back to Yahoo. Use the token from this server only: a request from another IP address blocks the account for
 5 minutes. Check it in Scanner health on the radar page ("Option quotes", "MarketData credits").
 
+## Database backups
+
+The compose service `db-backup` (`scripts/db-backup.sh`, postgres image) writes one verified `pg_dump` a day at 04:30 ET to
+the `db_backups` volume, and one before every deploy that carries a migration (no backup, no migration). It keeps the
+newest 7 and the newest of each of the last 4 weeks. The dashboard's status light says "BACKUP LATE" after 30 hours
+without one.
+- `db-backup-status` changes nothing (ages, sizes, free disk); `db-backup-test` restores the newest backup into a throwaway
+  PostgreSQL inside the backup container and counts its rows.
+- **They are on the server's own disk.** They cover a bad migration, a wrong delete or a damaged table, not the loss of the
+  server: that needs Hetzner's own Backups option (Cloud Console, the server, Backups) or a copy elsewhere.
+- **Restore** (by hand; replaces the whole database). Stop the writers, restore into a new database, then swap:
+  ```bash
+  cd /root/edgeflow && docker compose stop backend radar
+  docker compose exec db-backup ls -lh /backups/db
+  docker compose exec db-backup createdb edgeflow_restored
+  docker compose exec db-backup pg_restore --exit-on-error --no-owner -d edgeflow_restored /backups/db/<file>
+  docker compose exec db psql -U edgeflow -d postgres -c 'ALTER DATABASE edgeflow RENAME TO edgeflow_old' -c 'ALTER DATABASE edgeflow_restored RENAME TO edgeflow'
+  docker compose start backend radar
+  ```
+  Keep `edgeflow_old` until the site is checked.
+
 ## Password gate
 
 The `gate` service (Caddy, `gate/Caddyfile`) serves the whole site over HTTPS behind one username and
