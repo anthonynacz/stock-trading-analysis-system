@@ -24,6 +24,9 @@ any verdict, and the API labels every reading "not advice". Writes only the `qua
   SPY, near-zero trailing vol, per-ticker estimator scale, source mix). Thresholds: `config.AUDIT`.
 - Production data is only visible through the Deploy workflow's `quant-audit` request (audit + evaluation
   `--no-record`, nothing written); its output is a public log, so nothing secret may ever be printed.
+- `cheap_test.py` → deploy request `cheap-options-test`, read-only: did buying at-the-money straddles read "cheap" make
+  money (T1), and more than the day's other names (T2)? Part A model prices over the `iv_daily` history, part B real
+  quotes, ask in and bid out. Rules, holding periods and minimum days are fixed in its docstring; do not tune them.
 - Jobs: `python -m quant.run bars|chains|forecast`, scheduled by `services/quant_runner.py`.
   After the close job it also re-runs the evaluation when the scorecard is missing, for another
   `MODEL_VERSION`, or older than `EVALUATION_MAX_AGE_DAYS` (30); logged as `quant_evaluate`.
