@@ -241,7 +241,8 @@ class Downloader:
     """GETs with the credit cap. Answers and "no data" are stored; failures are not, so a second `run` retries them."""
 
     def __init__(self, store: Store, tok: str, fetch: Callable | None = None, sleep: Callable[[float], None] = _time.sleep,
-                 now: Callable[[], datetime] | None = None) -> None:
+                 now: Callable[[], datetime] | None = None, max_credits: int | None = None, workers: int = WORKERS) -> None:
+        self.max_credits, self.workers = max_credits or MAX_CREDITS, workers
         self.store, self.tok, self.sleep = store, tok, sleep
         self.fetch = fetch or http_fetch(tok, 30.0)
         self.now = now or (lambda: datetime.now(nyse.ET))
@@ -258,7 +259,7 @@ class Downloader:
         with self.lock:
             now = self.now()
             if self.stop is None:
-                if self.credits >= MAX_CREDITS:
+                if self.credits >= self.max_credits:
                     self.stop = "the credit limit is reached"
                 elif self.remaining is not None and self.remaining < ACCOUNT_RESERVE:
                     self.stop = "the account's credits run low: start again after 09:30 ET"
@@ -315,7 +316,7 @@ class Downloader:
                 v = parse(body) if body else None
                 with self.lock:
                     self.store.add(name, k, v)
-        with ThreadPoolExecutor(WORKERS) as ex:
+        with ThreadPoolExecutor(self.workers) as ex:
             for i in range(0, len(todo), 100):
                 list(ex.map(one, todo[i:i + 100]))
                 self.save()
