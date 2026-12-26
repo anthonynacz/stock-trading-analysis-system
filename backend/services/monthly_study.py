@@ -33,6 +33,9 @@ TESTS     averaged per month, then over months; block bootstrap (blocks of 3 mon
   YES: 95% interval above zero and both halves of the period positive; NO: the mirror image; else NOT SHOWN; under 60 months
   NOT ENOUGH DATA. Seventeen tests are run, so only a "strict" YES (99.5%) counts as found. A YES of M1 or M5 that is not
   also positive on the funds alone is marked: it may only be the survivors.
+GAP       added on 2026-12-26 AFTER the result was seen, to explain it: the same trades when only half, or nothing, of each
+          contract's buy/sell gap is paid (fees stay). It has no verdict and cannot turn a failed test into a pass; the
+          middle price is a best case, because such orders fill least often when the trade is about to win.
 A contract without an ask at the exit counts as its value if exercised. A trade without any row at its exit or the session
 before is left out and counted. No results are printed before the download
 is complete, and aggregates only: the deploy log is public.
@@ -222,24 +225,33 @@ def progress(ents: list[dict], chains: dict, series: dict) -> tuple[bool, str]:
 
 # ── One trade (pure) ─────────────────────────────────────────────────────────
 
-def quotes(series: dict, c: dict) -> dict[int, tuple[float, float]]:
+def toward_mid(bid: float, ask: float, gap: float) -> tuple[float, float]:
+    """The bid and ask when only the share `gap` of the distance to the middle is paid."""
+    mid = (bid + ask) / 2
+    return mid - gap * (mid - bid), mid + gap * (ask - mid)
+
+
+def quotes(series: dict, c: dict, gap: float = 1.0) -> dict[int, tuple[float, float]]:
     """{session: (bid, ask)}. Without an ask (mostly worthless contracts) both are the value if exercised: leaving such
     trades out would drop the buyers' losers and the sellers' winners."""
     out = {}
     for d, bid, ask, spot in zip(*(series.get(c["sym"]) or [])):
         if ask:
-            out[d] = (bid, ask)
+            out[d] = (bid, ask) if gap == 1 else toward_mid(bid, ask, gap)
         elif spot:
             v = max(0.0, spot - c["k"] if c["s"] == "C" else c["k"] - spot)
             out[d] = (v, v)
     return out
 
 
-def trade(name: str, legs: dict[str, dict], series: dict, entry: date, end: date, before: date) -> dict | str:
+def trade(name: str, legs: dict[str, dict], series: dict, entry: date, end: date, before: date,
+          gap: float = 1.0) -> dict | str:
     """Return on the most that can be lost, held to `end` and with the early exit, or why it is left out."""
     long, short = (legs.get(x) if x else None for x in TRADES[name])
     if long is None or (TRADES[name][1] and short is None):
         return "no usable contract"
+    if gap != 1:
+        long, short = ({**c, **dict(zip(("bid", "ask"), toward_mid(c["bid"], c["ask"], gap)))} if c else None for c in (long, short))
     width = abs(long["k"] - short["k"]) if short else None
     paid = long["ask"] - (short["bid"] if short else 0.0)               # negative: a credit
     if short and (width == 0 or (paid <= 0) != (name in CREDIT)):
@@ -247,7 +259,7 @@ def trade(name: str, legs: dict[str, dict], series: dict, entry: date, end: date
     risk = paid + (width if name in CREDIT else 0.0)
     if risk <= 0:
         return "no usable contract"
-    ql, qs = quotes(series, long), quotes(series, short) if short else None
+    ql, qs = quotes(series, long, gap), quotes(series, short, gap) if short else None
 
     def value(d: int) -> tuple[float, float] | None:
         """(what closing brings at session d, the fee on it); a spread is never worth less than nothing or more than its width."""
@@ -292,7 +304,11 @@ def measure(ents: list[dict], chains: dict, series: dict, sessions: list[date]) 
             if isinstance(t, str):
                 left[name][t] += 1
             else:
+                for key, gap in (("half", 0.5), ("mid", 0.0)):
+                    g = trade(name, legs, series, e["entry"], e["exit"], before, gap)
+                    t[key] = g["ret"] if isinstance(g, dict) else None
                 x[name] = t
+        x["gaps"] = {k: 2 * (c["ask"] - c["bid"]) / (c["ask"] + c["bid"]) for k, c in legs.items()}
         by[e["entry"]].append(x)
     for month in by.values():
         lo, _, hi = thirds(month, "mom")
@@ -342,8 +358,8 @@ def _early(names: tuple[str, ...]) -> Callable[[dict], float | None]:
     return lambda r: _mean([r[n]["early"] - r[n]["ret"] for n in names if n in r])
 
 
-def recipe(name: str, fair: bool) -> Callable[[dict], float | None]:
-    return lambda r: r[name]["ret"] if name in r and r["up"] and r["fair"] is fair and r[name]["risk"] <= MAX_RISK else None
+def recipe(name: str, fair: bool, k: str = "ret") -> Callable[[dict], float | None]:
+    return lambda r: r[name][k] if name in r and r["up"] and r["fair"] is fair and r[name]["risk"] <= MAX_RISK else None
 
 
 def tests(rows: list[dict]) -> list[tuple[str, dict, dict | None]]:
@@ -359,6 +375,24 @@ def tests(rows: list[dict]) -> list[tuple[str, dict, dict | None]]:
             for n, w, f in (("call_spread", "not pricey", True), ("bull_put", "pricey", False))]
     out += [("M6 20% trailing stop minus none (call, put)", series_of(rows, _early(("call", "put"))), None),
             ("M6 closing at half the credit minus not", series_of(rows, _early(CREDIT)), None)]
+    return out
+
+
+def gap_lines(rows: list[dict]) -> list[str]:
+    """What the buy/sell gap costs. Explains the result; no verdicts."""
+    funds = [r for r in rows if r["fund"]]
+
+    def line(name: str, value: Callable[[str], Callable[[dict], float | None]]) -> str:
+        full, half, mid = (series_of(rows, value(k)) for k in ("ret", "half", "mid"))
+        ci = cr.judge(mid, BLOCK)["ci"]
+        return (f"  {name}: whole gap {_p(_mean(list(full.values())))}, half {_p(_mean(list(half.values())))}, none"
+                f" {_p(_mean(list(mid.values())))}" + (f" [{_p(ci[0])}, {_p(ci[1])}]" if ci else "")
+                + "; funds " + " / ".join(_p(_mean(list(series_of(funds, value(k)).values()))) for k in ("ret", "half", "mid")))
+    out = ["GAP  (per month, after fees; added after the result was seen: it explains the loss and passes nothing)",
+           "  median gap at the purchase, share of the price: " + ", ".join(
+               f"{k} {100 * float(np.median(v)):.1f}%" for k in LEGS if (v := [r["gaps"][k] for r in rows if k in r.get("gaps", {})]))]
+    out += [line(n, lambda k, n=n: _get(n, k)) for n in TRADES]
+    out += [line(f"recipe {n}", lambda k, n=n, f=f: recipe(n, f, k)) for n, f in (("call_spread", True), ("bull_put", False))]
     return out
 
 
@@ -394,6 +428,7 @@ def format_report(m: dict[str, Any]) -> list[str]:
             end += ", but not on the funds alone"
         out.append(f"  {name}: {_p(j['mean'])}{ci} over {j['days']} months; halves {_p(j['first'])} / {_p(j['second'])}"
                    + (f"; funds {_p(funds)}" if f is not None else "") + f" -> {end}")
+    out += gap_lines(rows)
     out.append("LEFT OUT " + "; ".join(f"{n} {dict(c)}" for n, c in m["left"].items()))
     out.append("Caveats: one quote a session; stocks are today's survivors; mostly a rising market; early assignment and dividends"
                " are not modelled; contracts re-numbered by a split are left out.")

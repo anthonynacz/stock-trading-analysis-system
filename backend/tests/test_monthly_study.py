@@ -72,6 +72,22 @@ def test_trades_by_hand():
     assert ms.trade("call", legs, gone, e, end, before)["ret"] == pytest.approx(net(3 - 5, 5, 3) / 5)     # no ask: exercised
 
 
+def test_the_gap_by_hand():
+    e, end, before = date(2026, 1, 5), date(2026, 1, 8), date(2026, 1, 7)
+    legs = {"C50": contract(100, 4.8, 5.2), "C30": contract(110, 1.9, 2.1)}
+    d = [(e + timedelta(days=i)).toordinal() for i in range(4)]
+    series = {"X100": [d, [4.8, 5, 5, 6.8], [5.2, 5.4, 5.4, 7.2], [100] * 4], "X110": [d, [1.9, 2, 2, 2.9], [2.1, 2.2, 2.2, 3.1], [100] * 4]}
+
+    def ret(name, gap):
+        return ms.trade(name, legs, series, e, end, before, gap)["ret"]
+    fee = lambda *w: 2 * 0.0199 + 0.0007 * sum(w)                                          # noqa: E731
+    assert ret("call", 1) == pytest.approx((6.8 - 5.2 - fee(5.2, 6.8)) / 5.2)
+    assert ret("call", 0.5) == pytest.approx((6.9 - 5.1 - fee(5.1, 6.9)) / 5.1)
+    assert ret("call", 0) == pytest.approx((7 - 5 - fee(5, 7)) / 5)
+    assert ret("call_spread", 0) == pytest.approx((4 - 3 - fee(5, 2, 7, 3)) / 3)           # middle prices on both contracts
+    assert legs["C50"]["ask"] == 5.2                                                       # the stored quotes are not changed
+
+
 def test_half_the_credit_closes_early():
     e, d = date(2026, 1, 5), [(date(2026, 1, 5) + timedelta(days=i)).toordinal() for i in range(4)]
     legs = {"P30": contract(90, 2.0, 2.1), "P15": contract(85, 0.9, 1.0)}
@@ -182,6 +198,9 @@ def test_overpriced_options_reward_the_seller(tmp_path, capsys):
 def test_fair_prices_and_no_trend_find_nothing(tmp_path, capsys):
     text, v = run(tmp_path, capsys, Market())
     assert not any("YES (strict)" in x for k, x in v.items() if k[:2] in ("M1", "M3", "M4", "M5")), text
+    gap = {m[1]: [float(x) for x in m.groups()[1:]] for m in re.finditer(
+        r"  (\w+): whole gap ([-+.\d]+)%, half ([-+.\d]+)%, none ([-+.\d]+)%", text)}
+    assert len(gap) == 7 and all(a < b < c for a, b, c in gap.values()) and "C50 2.0%" in text, text
     assert "no quote at the exit" not in text                                             # worthless contracts stay in
 
 
