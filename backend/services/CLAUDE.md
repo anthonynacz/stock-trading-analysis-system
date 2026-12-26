@@ -242,6 +242,10 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   against no stop. Do not quote any of these variants as better than another.
   MarketData history facts (Trader plan, read 2026-12-25): from 2010, 1 credit per 1,000 quotes, row = 16:00 ET close,
   open interest = the prior session's, 404 = no data (free), asking for `columns` drops the `s` field.
+- **Day-trade test** (`services/daytrade_study.py`, deploy request `daytrade-test`, read-only, no download): seven same-day
+  setups on the phase study's stored 1-minute bars, bought as an at-the-money option at a modelled price with measured
+  spreads and commission. Setups, exits, costs and pass marks were fixed in the module docstring before any result: do
+  not tune them on the report; a changed rule needs new days.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
