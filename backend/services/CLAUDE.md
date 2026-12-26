@@ -267,6 +267,13 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   [-2.4, +13.5], bull put -2.0 / -0.1 / +2.1% [-1.2, +6.0], put -16.1 / -13.2 / -10.1%, put spread -26.3 / -18.9 / -10.4%,
   bear call -8.7 / -7.0 / -5.1%. So the gap explains the call spread's loss, not the bearish trades' losses. Calls were
   never compared with holding the stock itself.
+- **Earnings data check** (`services/earnings_data_check.py`, deploy request `earnings-data-check`, read-only): is FMP's past
+  report data good enough to test the drift after surprises. **2026-12-26: all eight bars passed** (40 large names since 2018,
+  20 vanished companies): reports present 100%, expected + reported EPS 99.9%, date within a day of Yahoo 99.5%, before / after
+  market 99.9%, busiest session is the report's 85.9%, beat / miss as Yahoo 96.2%, vanished companies' prices 20 of 20 and
+  last reports 16 of 20 (exactly the bar). Limits: FMP's rows were last updated a median of 1,276 days after the report, so an
+  expectation "as known then" is not proven; the delisted list works only at `/api/v3/delisted-companies` (100 a page, page 50
+  = Sept 2025; `/stable/` past page 0 is HTTP 402); 248 stored tickers have daily bars since early 2018 (today's list, so mostly survivors).
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
