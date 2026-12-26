@@ -9,8 +9,9 @@ plan's daily credits, leaves the account's last cr.ACCOUNT_RESERVE and never run
 before any result was seen:
 
 WHEN      every standard monthly expiry from January 2018 to December 2026 (108 months): bought at the close five weeks before
-          it, sold at the close one week before it. Buys pay the ask and sales get the bid on every contract, plus COMMISSION
-          a contract and side.
+          it, sold at the close one week before it. Buys pay the ask and sales get the bid on every contract. Fees (the owner's
+          broker, set before any result): ORDER_FEE for each order, a spread being one order, plus VALUE_FEE of what every
+          contract is worth. One contract a trade. A second figure charges the order fee on each contract of a spread.
 NAMES     FUNDS (still listed whatever happened) and, each month, the STOCKS stocks with the highest median dollar volume of
           the 63 sessions before, among the stocks Vela stores today. Those are survivors, which flatters bullish trades.
 TRADES    contracts nearest a delta of 0.70 / 0.50 / 0.30 / 0.15 (at most 0.10 away, 0.05 for the last), each with a bid-ask gap of
@@ -70,7 +71,8 @@ LEGS = {"C70": ("C", 0.70), "C50": ("C", 0.50), "C30": ("C", 0.30), "C15": ("C",
 TRADES = {"call": ("C50", None), "put": ("P50", None), "deep": ("C70", None), "call_spread": ("C50", "C30"),
           "put_spread": ("P50", "P30"), "bull_put": ("P15", "P30"), "bear_call": ("C15", "C30")}      # (bought, sold)
 CREDIT = ("bull_put", "bear_call")
-COMMISSION, MAX_RISK, STOP, BLOCK = 0.65, 1200, 0.20, 3
+ORDER_FEE, VALUE_FEE = 1.99, 0.0007
+MAX_RISK, SMALL_RISK, STOP, BLOCK = 1200, 400, 0.20, 3
 MAX_CREDITS, WORKERS = 60_000, 10
 TIME_LIMIT_S = 840                 # report only
 DEFAULT_DIR = os.path.join(ne.BACKUP_DIR, "monthly-study")
@@ -245,26 +247,30 @@ def trade(name: str, legs: dict[str, dict], series: dict, entry: date, end: date
     risk = paid + (width if name in CREDIT else 0.0)
     if risk <= 0:
         return "no usable contract"
-    fee = 2 * COMMISSION / 100 * (2 if short else 1)
     ql, qs = quotes(series, long), quotes(series, short) if short else None
 
-    def value(d: int) -> float | None:
-        """What closing brings at session d; a spread is never worth less than nothing or more than its width."""
+    def value(d: int) -> tuple[float, float] | None:
+        """(what closing brings at session d, the fee on it); a spread is never worth less than nothing or more than its width."""
         if d not in ql or (qs is not None and d not in qs):
             return None
+        fee = ORDER_FEE / 100 + VALUE_FEE * (ql[d][0] + (qs[d][1] if qs is not None else 0.0))
         v = ql[d][0] - (qs[d][1] if qs is not None else 0.0)
-        if short is None:
-            return v
-        return min(max(v, -width), 0.0) if name in CREDIT else min(max(v, 0.0), width)
+        if short is not None:
+            v = min(max(v, -width), 0.0) if name in CREDIT else min(max(v, 0.0), width)
+        return v, fee
     last = next((v for d in (end, before) if (v := value(d.toordinal())) is not None), None)
     if last is None:
         return "no quote at the exit"
     path = [v for d in sorted(ql) if entry.toordinal() < d <= end.toordinal() and (v := value(d)) is not None]
     if name in CREDIT:
-        early = next((v for v in path if v >= paid / 2), last)          # half of the credit is kept
+        early = next((v for v in path if v[0] >= paid / 2), last)       # half of the credit is kept
     else:
-        early = trail(path, paid, STOP)[0] if path else last
-    return {"ret": (last - paid - fee) / risk, "early": (early - paid - fee) / risk, "risk": 100 * risk}
+        out, hit = trail([v for v, _ in path], paid, STOP) if path else (0.0, False)
+        early = next(v for v in path if v[0] == out) if hit else last
+    start = ORDER_FEE / 100 + VALUE_FEE * (long["ask"] + (short["bid"] if short else 0.0))
+    ret = (last[0] - last[1] - paid - start) / risk
+    return {"ret": ret, "early": (early[0] - early[1] - paid - start) / risk, "risk": 100 * risk,
+            "per_leg": ret - (2 * ORDER_FEE / 100 / risk if short else 0.0)}
 
 
 def thirds(rows: list[dict], key: str) -> tuple[float, float, float]:
@@ -364,7 +370,7 @@ def format_report(m: dict[str, Any]) -> list[str]:
     recent = set(days[-12:])
     out = ["Monthly option trades (services/monthly_study.py; measured on real end-of-day quotes, not advice)",
            f"  {len(days)} months, entries {days[0]} to {days[-1]}; {len(rows):,} name-months, {sum(r['fund'] for r in rows):,} of them funds",
-           "TRADES  (bought at the ask, sold at the bid, after commission; return on the most it can lose)"]
+           "TRADES  (bought at the ask, sold at the bid, after fees; return on the most it can lose)"]
     for n in TRADES:
         x = [r[n] for r in rows if n in r]
         if not x:
@@ -375,7 +381,9 @@ def format_report(m: dict[str, Any]) -> list[str]:
         out.append(f"  {n}: {len(x):,} trades, average {_p(_mean(ret))}, median {_p(float(np.median(ret)))}, wins {np.mean([v > 0 for v in ret]):.0%};"
                    f" good months {np.mean([v > 0 for v in by]):.0%}, worst month {_p(min(by))}; funds only"
                    f" {_p(_mean([r[n]['ret'] for r in rows if n in r and r['fund']]))}; at risk in the last 12 months: median"
-                   f" ${np.median(now) if now else 0:,.0f}, {np.mean([v <= MAX_RISK for v in now]) if now else 0:.0%} within ${MAX_RISK:,}")
+                   f" ${np.median(now) if now else 0:,.0f}, {np.mean([v <= MAX_RISK for v in now]) if now else 0:.0%} within ${MAX_RISK:,},"
+                   f" {np.mean([v <= SMALL_RISK for v in now]) if now else 0:.0%} within ${SMALL_RISK:,}"
+                   + (f"; order fee on each contract {_p(_mean([t['per_leg'] for t in x]))}" if TRADES[n][1] else ""))
     out.append("TESTS")
     for name, s, f in tests(rows):
         j = cr.judge(s, BLOCK)

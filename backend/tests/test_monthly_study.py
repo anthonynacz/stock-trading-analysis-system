@@ -49,24 +49,27 @@ def test_trades_by_hand():
     legs = {"C50": contract(100, 4.9, 5.0), "C30": contract(110, 2.0, 2.1), "C15": contract(115, 0.9, 1.0)}
     s = {"X100": [4.9, 6.0, 3.0, 8.0], "X110": [2.0, 2.5, 1.0, 4.0], "X115": [0.9, 1.2, 0.3, 2.0]}
     series = {k: [[(e + timedelta(days=i)).toordinal() for i in range(4)], v, [x + .1 for x in v], [100] * 4] for k, v in s.items()}
-    fee = 0.013
+
+    def net(got, *worth):                                                                 # two orders, 0.07% of each contract traded
+        return got - 2 * 0.0199 - 0.0007 * sum(worth)
     t = ms.trade("call", legs, series, e, end, before)
-    assert t["ret"] == pytest.approx((8 - 5 - fee) / 5) and t["risk"] == 500
-    assert t["early"] == pytest.approx((3 - 5 - fee) / 5)                                  # best 6, stopped at 3
+    assert t["ret"] == pytest.approx(net(8 - 5, 5, 8) / 5) and t["risk"] == 500 and t["per_leg"] == t["ret"]
+    assert t["early"] == pytest.approx(net(3 - 5, 5, 3) / 5)                               # best 6, stopped at 3
     t = ms.trade("call_spread", legs, series, e, end, before)
-    assert t["risk"] == 300 and t["ret"] == pytest.approx((8 - 4.1 - 3 - 2 * fee) / 3)
+    assert t["risk"] == 300 and t["ret"] == pytest.approx(net(8 - 4.1 - 3, 5, 2, 8, 4.1) / 3)
+    assert t["per_leg"] == pytest.approx(t["ret"] - 0.0398 / 3)
     t = ms.trade("bear_call", legs, series, e, end, before)                               # 1.0 received on a width of 5
-    assert t["risk"] == pytest.approx(400) and t["ret"] == pytest.approx((1.0 - 2.1 - 2 * fee) / 4)
+    assert t["risk"] == pytest.approx(400) and t["ret"] == pytest.approx(net(1.0 - 2.1, 1, 2, 2, 4.1) / 4)
     assert t["early"] == t["ret"]                                                         # never cheap enough to close
     assert ms.trade("bull_put", legs, series, e, end, before) == "no usable contract"
     cut = {k: [x[:2] for x in v] for k, v in series.items()}
     assert ms.trade("call", legs, cut, e, end, before) == "no quote at the exit"
     cut = {k: [x[:3] for x in v] for k, v in series.items()}
-    assert ms.trade("call", legs, cut, e, end, before)["ret"] == pytest.approx((3 - 5 - fee) / 5)
+    assert ms.trade("call", legs, cut, e, end, before)["ret"] == pytest.approx(net(3 - 5, 5, 3) / 5)
     wide = {**series, "X110": [series["X110"][0], [0] * 4, [30] * 4, [100] * 4]}
+    assert ms.trade("call_spread", legs, wide, e, end, before)["ret"] == pytest.approx(net(0 - 3, 5, 2, 8, 30) / 3)   # never below 0
     gone = {"X100": [series["X100"][0], [4.9, 6, 0, 0], [5, 6.1, 0, 0], [100, 101, 90, 103]]}
-    assert ms.trade("call", legs, gone, e, end, before)["ret"] == pytest.approx((3 - 5 - fee) / 5)     # no ask: exercised
-    assert ms.trade("call_spread", legs, wide, e, end, before)["ret"] == pytest.approx((0 - 3 - 2 * fee) / 3)   # never below 0
+    assert ms.trade("call", legs, gone, e, end, before)["ret"] == pytest.approx(net(3 - 5, 5, 3) / 5)     # no ask: exercised
 
 
 def test_half_the_credit_closes_early():
@@ -74,8 +77,8 @@ def test_half_the_credit_closes_early():
     legs = {"P30": contract(90, 2.0, 2.1), "P15": contract(85, 0.9, 1.0)}
     series = {"X90": [d, [2, 1.0, .6, 4], [2.1, 1.1, .7, 4.1], [95] * 4], "X85": [d, [.9, .5, .3, 1], [1, .6, .4, 1.1], [95] * 4]}
     t = ms.trade("bull_put", legs, series, e, date(2026, 1, 8), date(2026, 1, 7))
-    assert t["risk"] == pytest.approx(400) and t["early"] == pytest.approx((1.0 - 0.4 - 0.026) / 4)       # closed for 0.40
-    assert t["ret"] == pytest.approx((1.0 - 3.1 - 0.026) / 4)
+    assert t["risk"] == pytest.approx(400) and t["early"] == pytest.approx((1.0 - 0.4 - 0.0398 - 0.0007 * (1 + 2 + .3 + .7)) / 4)       # closed for 0.40
+    assert t["ret"] == pytest.approx((1.0 - 3.1 - 0.0398 - 0.0007 * (1 + 2 + 1 + 4.1)) / 4)
 
 
 def test_chain_picks():
