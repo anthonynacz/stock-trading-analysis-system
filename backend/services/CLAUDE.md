@@ -234,19 +234,31 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   end-of-day option history: stored contracts, today's rules, longer / deeper contracts, exits and 20 / 30 / 40% stops.
   Rules in its docstring. Files in `/backups/radar/contract-replay`, never the database; resumable; refuses market hours;
   no results before the download is complete. One quote a session: it says nothing about same-day trades.
+  **Result 2026-12-25** (5,099 credits; April to December 2026; bought at the ask, sold at the bid, before commissions):
+  no test passed. After 10 sessions: stored contracts -14.6% a trade (1,398; 30% win), today's rules -15.2% (584; 31%),
+  45-75 days -8.1%, delta 0.70 -12.8%, the opposite side -9.2%. Averaged per entry day (the test): stored -0.1%
+  [-17.9, +15.0], rules -4.6% [-22.6, +7.8]; longer, deeper, exit timing and direction NOT SHOWN. Stops NOT SHOWN: a 20%
+  stop closes 95% of trades, 84% of those that would have won; per day -2.6% (closing prices), -5.2% (intraday estimate)
+  against no stop. Do not quote any of these variants as better than another.
   MarketData history facts (Trader plan, read 2026-12-25): from 2010, 1 credit per 1,000 quotes, row = 16:00 ET close,
   open interest = the prior session's, 404 = no data (free), asking for `columns` drops the `s` field.
+- **Day-trade test** (`services/daytrade_study.py`, deploy request `daytrade-test`, read-only, no download): seven same-day
+  setups on the phase study's stored 1-minute bars, bought as an at-the-money option at a modelled price with measured
+  spreads and commission. Setups, exits, costs and pass marks were fixed in the module docstring before any result: do
+  not tune them on the report; a changed rule needs new days.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
   IV 15:00 vs 15:40 93%. Failed:
   - Earnings: 23% of past stored dates never happened (a moved date leaves its old row) and `get_catalyst_window` takes the
-    earliest row: 4 of 40 next dates wrong, all too early. Fixed in code 2026-12-25 (item 3 above); re-run
-    `source-audit` after a deploy and an earnings phase.
+    earliest row: 4 of 40 next dates wrong, all too early. Fixed 2026-12-25
+    (item 3 above); after one earnings phase E1 95% of 40 (2 now too late: watch), E2 84.8% of 830 (names no longer
+    watched or held are not refreshed).
   - Ratings: no fetcher filled price targets (0%) and 53% of rows had no firm or the detection time as their date (the
     old Yahoo summary fallback, removed 2026-12-25; targets now come from Yahoo's history, display only). Only
     41% of upgrades / downgrades were still inside the old 48-hour window at a run (Friday's gone on Monday, late feeds);
-    replaced 2026-12-25 by `is_recent`. Re-run `source-audit` after a week: R4 and its days-late counts.
+    replaced 2026-12-25 by `is_recent`. 101 of 172 were first seen 2 or more days after their date; the new rule
+    catches all 172.
   - Insider: FMP sends "P-Purchase" / "S-Sale", the engine tested for "P" / "S": 0 of 147 recognised. Now read by
     `data_sources.insider_side` and shown, but FMP trades add **no points** until a test supports them
     (`_check_insider_activity` skips `source == "fmp"`). Finnhub trades still score; their size is now `change`, not
@@ -254,8 +266,8 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   - Options: 66% of 09:35 volume readings repeat the previous close, so the 10:00 run's flow signals are yesterday's.
     Since 2026-12-25 `options_snapshots.volume_today_share` measures it (contracts last traded that day) and the page and
     signal text say "previous session's" below 0.5; the points are unchanged (an input of `docs/score-v2-test.md`);
-    85% of recommended names have an IV reading that day (the 15:00 run missed both half days of the 20 sessions; 12:00 run
-    and second try added 2026-12-25).
+    85% of recommended names have an IV reading that day (120 of the 178 gaps are the two half days, which the
+    15:00 run missed; 12:00 run and second try added 2026-12-25).
 
 ## Positions marks (`services/pnl.py`)
 
