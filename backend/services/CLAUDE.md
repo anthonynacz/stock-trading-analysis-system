@@ -261,8 +261,12 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   passed**. Per month, on the most at risk: call +5.3% [-4.1, +15.3] (funds -0.6%), 0.70 call +2.8%, bull put -2.0% [-5.4, +2.1]:
   NOT SHOWN. Put -16.1%, call spread -9.8%: NO; put spread -26.3%, bear call -8.7%: strict NO. Spreads did worse than the
   single option (calls -16.8 points, strict; puts -10.0). Trend, cheap / rich choice, both recipes and the 20% stop: NOT SHOWN.
-  Closing credit spreads at half the credit +1.0 point [+0.2, +1.8]: YES, not strict, and of a losing trade. How much of this is
-  the buy/sell gap at 16:00 quotes has not been measured. Do not loosen the rules on this sample.
+  Closing credit spreads at half the credit +1.0 point [+0.2, +1.8]: YES, not strict, and of a losing trade. Do not loosen
+  the rules on this sample. **GAP section** (added after the result was seen, no verdicts): per month with the whole / half /
+  none of the buy/sell gap paid: call +5.3 / +8.2 / +11.2%, 0.70 call +2.8 / +5.6 / +8.6%, call spread -9.8 / -2.6 / +5.1%
+  [-2.4, +13.5], bull put -2.0 / -0.1 / +2.1% [-1.2, +6.0], put -16.1 / -13.2 / -10.1%, put spread -26.3 / -18.9 / -10.4%,
+  bear call -8.7 / -7.0 / -5.1%. So the gap explains the call spread's loss, not the bearish trades' losses. Calls were
+  never compared with holding the stock itself.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
