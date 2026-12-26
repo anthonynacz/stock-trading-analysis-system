@@ -2,7 +2,7 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|db-backup-status|db-backup-test|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|contract-audit|source-audit|contract-replay|contract-replay-report|daytrade-test|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|db-backup-status|db-backup-test|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|contract-audit|source-audit|contract-replay|contract-replay-report|daytrade-test|monthly-study|monthly-study-report|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
@@ -51,6 +51,9 @@
 #   contract-replay-report   changes nothing: the download's progress, then the results once it is complete
 #   daytrade-test   changes nothing: does any same-day setup make money with options after their costs (stored 1-minute
 #             bars and option quotes; no download)
+#   monthly-study   spends MarketData credits up to the limit in the code: downloads nine years of monthly option prices,
+#             DETACHED in the backend container, to the radar backup volume; resumable; stops in market hours
+#   monthly-study-report   changes nothing: the download's progress, then the results once it is complete
 #   radar-compare   changes nothing: in the running radar container, print the MarketData-vs-Yahoo option quote
 #             report (python -m radar.source_compare: tickers and aggregate numbers only; backend/radar/CLAUDE.md)
 #   radar-probe   writes nothing: in the running radar container, a few MarketData requests (under 200 credits)
@@ -68,9 +71,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | db-backup-status | db-backup-test | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | contract-audit | source-audit | contract-replay | contract-replay-report | daytrade-test | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
+    auto | all | backend | radar | frontend | gate | status | db-backup-status | db-backup-test | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | contract-audit | source-audit | contract-replay | contract-replay-report | daytrade-test | monthly-study | monthly-study-report | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, db-backup-status, db-backup-test, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, contract-audit, source-audit, contract-replay, contract-replay-report, daytrade-test, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, db-backup-status, db-backup-test, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, contract-audit, source-audit, contract-replay, contract-replay-report, daytrade-test, monthly-study, monthly-study-report, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
       exit 2
       ;;
   esac
@@ -226,6 +229,26 @@ main() {
     echo "day trades: $(git log --oneline -1)"
     docker compose exec -T -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 backend timeout 900 nice -n 15 \
       python -m services.daytrade_study || echo "day trades: the test failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = monthly-study ]; then
+    # Same shape as contract-replay: a plan with its credit limit, a detached and niced run capped in code, one status.
+    echo "monthly: $(git log --oneline -1)"
+    if ! docker compose exec -T backend python -m services.monthly_study plan; then
+      exit 1
+    fi
+    docker compose exec -d backend nice -n 19 python -m services.monthly_study run --log
+    sleep 45
+    docker compose exec -T backend python -m services.monthly_study status || true
+    exit 0
+  fi
+
+  if [ "$want" = monthly-study-report ]; then
+    # Read-only: progress, then aggregates only.
+    echo "monthly: $(git log --oneline -1)"
+    docker compose exec -T backend timeout 900 nice -n 10 python -m services.monthly_study report \
+      || echo "monthly: the report failed" >&2
     exit 0
   fi
 

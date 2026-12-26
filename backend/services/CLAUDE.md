@@ -246,6 +246,17 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   setups on the phase study's stored 1-minute bars, bought as an at-the-money option at a modelled price with measured
   spreads and commission. Setups, exits, costs and pass marks were fixed in the module docstring before any result: do
   not tune them on the report; a changed rule needs new days.
+  **Result 2026-12-26** (69 sessions, 6,323 signals, only 607 with a usable option): no setup passed. Late movers held to
+  the close lose (-6.9% a day [-9.3, -5.1], strict NO); the other six NOT ENOUGH DATA (radar: 20 option trades). The stock's own
+  move after the signals averaged -0.07% to +0.26%, before any cost. A 20% trailing stop: -2.3 points a day [-5.4, -0.2],
+  NO (not strict). Pricing check: correlation 0.59, bias -0.3%, typical miss 3.1% (averages usable, single trades not).
+  Coverage limit: only 203 names have stored chain spreads (watchlist side; Yahoo at 15:40), median 14.1% of the price.
+- **Monthly study** (`services/monthly_study.py`; deploy requests `monthly-study` = the download, up to `MAX_CREDITS` of the
+  day's MarketData credits, and `monthly-study-report`): single options against two-contract spreads on 12 funds and the 48
+  most traded stocks, every monthly expiry since January 2018, with trend and option-price selection. Rules and pass marks
+  were fixed in the docstring before any result: do not tune them. Files in `/backups/radar/monthly-study`. A contract
+  without an ask at the exit is valued as if exercised: dropping it would drop the buyers' losers (a simulated fair market
+  showed the bias).
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,

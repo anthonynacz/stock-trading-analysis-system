@@ -106,6 +106,9 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   - `contract-replay-report` changes nothing: the download's progress, then its results. Aggregates only.
   - `daytrade-test` changes nothing and downloads nothing: `python -m services.daytrade_study`, whether any of seven
     same-day setups makes money with options after spread and commission (the phase study's stored 1-minute bars).
+  - `monthly-study` starts `python -m services.monthly_study run` **detached** in the backend container, like `contract-replay`:
+    nine years of monthly option prices on 60 names (MarketData credits, hard limit in the code), files on the backup volume.
+  - `monthly-study-report` changes nothing: the download's progress, then its results. Aggregates only.
   - `source-audit` changes nothing: `python -m services.source_audit`, whether earnings dates, ratings, insider trades,
     prices and implied vol are right, complete and on time (stored rows, and ~40 names asked live).
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
