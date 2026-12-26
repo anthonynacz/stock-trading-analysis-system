@@ -111,6 +111,8 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   - `monthly-study-report` changes nothing: the download's progress, then its results. Aggregates only.
   - `source-audit` changes nothing: `python -m services.source_audit`, whether earnings dates, ratings, insider trades,
     prices and implied vol are right, complete and on time (stored rows, and ~40 names asked live).
+  - `earnings-data-check` changes nothing: `python -m services.earnings_data_check`, whether the FMP plan's past report
+    dates, expected EPS and delisted companies are good enough to test the drift after earnings surprises.
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.
