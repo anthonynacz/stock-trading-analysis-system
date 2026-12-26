@@ -1,8 +1,7 @@
 """Black-Scholes greeks computation for EdgeFlow.
 
 Computes delta, gamma, theta, and vega from standard BS inputs.
-Uses Abramowitz & Stegun rational approximation for the normal CDF
-to avoid a scipy dependency.
+The normal CDF comes from math.erfc, so scipy is not needed.
 """
 
 from __future__ import annotations
@@ -17,19 +16,8 @@ RISK_FREE_RATE = 0.045
 
 
 def _norm_cdf(x: float) -> float:
-    """Standard normal CDF via Abramowitz & Stegun 26.2.17."""
-    a1 = 0.254829592
-    a2 = -0.284496736
-    a3 = 1.421413741
-    a4 = -1.453152027
-    a5 = 1.061405429
-    p = 0.3275911
-
-    sign = 1.0 if x >= 0 else -1.0
-    x = abs(x)
-    t = 1.0 / (1.0 + p * x)
-    y = 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * math.exp(-x * x / 2.0)
-    return 0.5 * (1.0 + sign * y)
+    """Standard normal CDF."""
+    return 0.5 * math.erfc(-x / math.sqrt(2.0))
 
 
 def _norm_pdf(x: float) -> float:
