@@ -1,5 +1,6 @@
-"""The owner's desk: scoreboard (own trades against an index fund) and trade check (cost and size of a contract they
-picked). The rules live in services/scoreboard.py and services/trade_check.py; this file only loads data."""
+"""The owner's desk: scoreboard (own trades against an index fund), trade check (cost and size of a contract they
+picked) and the earnings of the names they follow. The rules live in services/scoreboard.py, services/trade_check.py and
+services/earnings_calendar.py; this file only loads data."""
 from __future__ import annotations
 
 import asyncio
@@ -14,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from db.connection import get_db
-from db.models import OptionsSnapshot, Position, QuantDailyBar, User, UserPreferences
+from db.models import EarningsCalendar, OptionsSnapshot, Position, QuantDailyBar, User, UserPreferences
+from db.queries import followed_tickers
 from radar import calendar_nyse as cal
 from services import scoreboard as sb
 from services import trade_check as tc
-from services.earnings_calendar import next_earnings, report_before_expiry
+from services.earnings_calendar import next_earnings, report_before_expiry, report_reaction, split_reports
 from services.exit_watch import limits as exit_limits
 from utils.data_sources import DataSourceClient
 
@@ -26,6 +28,7 @@ router = APIRouter(prefix="/api", tags=["desk"])
 
 FUND = "SPY"
 STRIKE_BAND = 0.30          # strikes offered within 30% of the stock price
+EARNINGS_AHEAD, EARNINGS_BACK = 30, 14       # calendar days shown on News & earnings
 HISTORY_DAYS = 760          # calendar days of closes behind the break-even history (~2 years)
 IV_MAX_AGE = timedelta(days=5)
 _TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
@@ -97,6 +100,48 @@ async def list_contracts(ticker: str, db: AsyncSession = Depends(get_db), user: 
                              "earnings_before": bool(report and report_before_expiry(expiry, *report))})
     return {"ticker": t, "spot": float(spot), "expiries": expiries, "quote_source": res.get("quote_source"),
             "earnings_date": report[0].isoformat() if report else None}
+
+
+def _pct_over(actual: Any, expected: Any) -> float | None:
+    return None if actual is None or not expected else round((float(actual) / float(expected) - 1) * 100, 1)
+
+
+@router.get("/earnings")
+async def get_earnings(ticker: str | None = None, db: AsyncSession = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    """Reports coming up (30 days) and just out (14 days) for the names the user follows, or for one ticker. Dates of
+    names neither watched nor held are not refreshed, so those stay out unless asked for by ticker."""
+    today = datetime.now(cal.ET).date()
+    watched, held = await followed_tickers(db, user)
+    names = {_ticker(ticker)} if ticker else watched | held
+    rows = (await db.execute(
+        select(EarningsCalendar).where(
+            EarningsCalendar.ticker.in_(names),
+            EarningsCalendar.earnings_date.between(today - timedelta(days=EARNINGS_BACK),
+                                                   today + timedelta(days=EARNINGS_AHEAD)),
+        ).order_by(EarningsCalendar.earnings_date, EarningsCalendar.ticker))).scalars().all() if names else []
+    upcoming, reported = split_reports(list(rows), today)
+    closes: dict[str, list[tuple[date, float]]] = {}
+    if reported:
+        bars = await db.execute(select(QuantDailyBar.ticker, QuantDailyBar.bar_date, QuantDailyBar.close).where(
+            QuantDailyBar.ticker.in_({r.ticker for r in reported}),
+            QuantDailyBar.bar_date >= today - timedelta(days=EARNINGS_BACK + 7)).order_by(QuantDailyBar.bar_date))
+        for t, d, c in bars.all():
+            closes.setdefault(t, []).append((d, float(c)))
+
+    def base(r: EarningsCalendar) -> dict[str, Any]:
+        return {"ticker": r.ticker, "date": r.earnings_date.isoformat(), "held": r.ticker in held,
+                "time": r.earnings_time if r.earnings_time in ("BMO", "AMC") else None,
+                "eps_expected": None if r.consensus_eps is None else float(r.consensus_eps)}
+
+    return {
+        "today": today.isoformat(),
+        "upcoming": [{**base(r), "days": (r.earnings_date - today).days} for r in upcoming],
+        "reported": [{**base(r), "eps_actual": None if r.actual_eps is None else float(r.actual_eps),
+                      "revenue_over_pct": _pct_over(r.actual_revenue, r.consensus_revenue),
+                      "move_pct": report_reaction(closes.get(r.ticker, []), r.earnings_date, r.earnings_time)}
+                     for r in reported],
+    }
 
 
 class TradeCheckRequest(BaseModel):

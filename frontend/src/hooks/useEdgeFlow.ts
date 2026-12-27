@@ -4,7 +4,7 @@ import {
   getRecommendations,
   getNews,
   getBreakingNews,
-  getCatalysts,
+  getEarnings,
   getStatus,
   getPipelineDates,
   getWatchlistChanges,
@@ -21,7 +21,7 @@ import type {
   WatchlistItem,
   Recommendation,
   NewsItem,
-  CatalystEvent,
+  EarningsData,
   SystemStatus,
   WatchlistChanges,
   PipelineDates,
@@ -175,9 +175,10 @@ export function useBreakingNews(hours = 4, limit = 12): HookResult<BreakingNewsI
   return usePolledQuery(fetcher, 'Failed to fetch breaking news', { pollMs: 120_000, dedupe: true });
 }
 
-export function useCatalysts(): HookResult<CatalystEvent[]> {
-  const fetcher = useCallback(() => getCatalysts(), []);
-  return usePolledQuery(fetcher, 'Failed to fetch catalysts', { pollMs: 300_000 });
+/** Reports coming up and just out: the names the user follows, or one ticker. */
+export function useEarnings(ticker?: string): HookResult<EarningsData> {
+  const fetcher = useCallback(() => getEarnings(ticker), [ticker]);
+  return usePolledQuery(fetcher, 'Failed to fetch earnings', { pollMs: 300_000 });
 }
 
 export function useStatus(): HookResult<SystemStatus> {

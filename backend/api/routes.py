@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from io import BytesIO
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -56,6 +57,7 @@ from db.models import (
     WatchlistDailySnapshot,
 )
 from db.news_sets import legacy_news
+from db.queries import followed_tickers
 from services.earnings_calendar import next_earnings, report_before_expiry
 from services.exit_watch import Limits, best_price, exit_level, is_open_option, limits as exit_limits, price_paid
 from utils.data_sources import DataSourceClient
@@ -63,7 +65,6 @@ from utils.labels import action_label
 from utils.schemas import (
     AnalystInsiderResponse,
     CandidateApproveRequest,
-    CatalystResponse,
     DeepOptionsAnalysisResponse,
     DiscoveryCandidateResponse,
     MarketNewsResponse,
@@ -1149,13 +1150,14 @@ async def get_recommendations_by_ticker(
 @router.get("/news")
 async def get_news(
     ticker: str | None = Query(None),
-    mode: str = Query("general"),
+    mode: Literal["general", "ticker", "followed", "held"] = Query("general"),
     category: str | None = Query(None),
     impact_level: str | None = Query(None),
     industry: str | None = Query(None),
     min_relevance: float = Query(0.3, ge=0.0, le=1.0),
     limit: int = Query(50, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     # Resolve industry → list of universe tickers in that sector
     industry_tickers: list[str] | None = None
@@ -1184,17 +1186,14 @@ async def get_news(
         )
         if industry_tickers is not None:
             stmt = stmt.where(NewsTickerRelevance.ticker.in_(industry_tickers))
-    elif mode == "watchlist":
-        # Find news relevant to any active watchlist ticker
-        active_result = await db.execute(
-            select(Watchlist.ticker).where(Watchlist.is_active.is_(True))
-        )
-        watchlist_tickers = [row[0] for row in active_result.all()]
-        if not watchlist_tickers:
+    elif mode in ("followed", "held"):
+        # News relevant to the names the user follows (active watchlist + open positions), or only to those they hold
+        watched, held = await followed_tickers(db, user)
+        scope_tickers = sorted(held if mode == "held" else watched | held)
+        if not scope_tickers:
             return []
-        scope_tickers = watchlist_tickers
         if industry_tickers is not None:
-            scope_tickers = [t for t in watchlist_tickers if t in set(industry_tickers)]
+            scope_tickers = [t for t in scope_tickers if t in set(industry_tickers)]
             if not scope_tickers:
                 return []
         stmt = (
@@ -1282,78 +1281,6 @@ async def get_analysts_and_insiders(ticker: str, db: AsyncSession = Depends(get_
     except Exception:  # noqa: BLE001 - the ratings are still worth showing
         trades = None
     return {"ticker": ticker, "ratings": merge_for_display(list(rows)), "insiders": insider_summary(trades or None, now.date())}
-
-
-# ── Catalysts ───────────────────────────────────────────────────────────────
-
-
-@router.get("/catalysts", response_model=list[CatalystResponse])
-async def get_catalysts(db: AsyncSession = Depends(get_db)):
-    today = date.today()
-    horizon = today + timedelta(days=14)
-
-    # Only names the user follows: on the watchlist now or before, or held. Since 2026-10-23 the rotation also
-    # stores earnings dates of non-watchlist candidates it scores (services/watchlist_manager.py), which must
-    # not reach this list.
-    followed = select(Watchlist.ticker).union(select(Position.ticker).where(Position.status == "OPEN"))
-    stmt = (
-        select(EarningsCalendar)
-        .where(EarningsCalendar.earnings_date.between(today, horizon))
-        .where(EarningsCalendar.ticker.in_(followed))
-        .order_by(EarningsCalendar.earnings_date.asc())
-    )
-    result = await db.execute(stmt)
-    earnings = result.scalars().all()
-
-    # Dedup: a ticker can only have one genuine earnings event within the
-    # next 14 days. The earnings_calendar table allows duplicates because
-    # its natural key is (ticker, earnings_date) — so a date revision from
-    # the upstream source creates a NEW row instead of updating the old one.
-    # We keep the first occurrence in ASC order (= soonest date), which is
-    # almost always the more recently confirmed estimate.
-    seen: set[str] = set()
-    deduped: list[EarningsCalendar] = []
-    for e in earnings:
-        if e.ticker in seen:
-            continue
-        seen.add(e.ticker)
-        deduped.append(e)
-    earnings = deduped
-
-    response = []
-    for e in earnings:
-        days_until = (e.earnings_date - today).days
-
-        # Determine window status
-        if e.catalyst_window_start and e.catalyst_window_end:
-            if today < e.catalyst_window_start:
-                window_status = "APPROACHING"
-            elif today <= e.catalyst_window_end:
-                window_status = "ACTIVE"
-            else:
-                window_status = "POST"
-        else:
-            # No explicit window: derive from days_until
-            if days_until > 5:
-                window_status = "APPROACHING"
-            elif days_until >= 0:
-                window_status = "ACTIVE"
-            else:
-                window_status = "POST"
-
-        response.append(
-            CatalystResponse(
-                ticker=e.ticker,
-                earnings_date=e.earnings_date,
-                earnings_time=e.earnings_time,
-                fiscal_quarter=e.fiscal_quarter,
-                consensus_eps=e.consensus_eps,
-                days_until=days_until,
-                window_status=window_status,
-            )
-        )
-
-    return response
 
 
 # ── Reports ──────────────────────────────────────────────────────────────

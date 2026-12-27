@@ -263,14 +263,31 @@ export interface NewsItem {
   related_tickers: NewsTickerRelevance[];
 }
 
-export interface CatalystEvent {
+interface EarningsRow {
   ticker: string;
-  earnings_date: string;
-  earnings_time: string | null;
-  fiscal_quarter: string | null;
-  consensus_eps: number | null;
-  days_until: number;
-  window_status: 'APPROACHING' | 'ACTIVE' | 'POST';
+  date: string;
+  /** Before the open / after the close; null when not known. */
+  time: 'BMO' | 'AMC' | null;
+  held: boolean;
+  eps_expected: number | null;
+}
+
+export interface UpcomingReport extends EarningsRow {
+  days: number;
+}
+
+export interface PublishedReport extends EarningsRow {
+  /** Null while the result is not in yet. */
+  eps_actual: number | null;
+  revenue_over_pct: number | null;
+  /** The stock's first session after the report; null until it has closed. */
+  move_pct: number | null;
+}
+
+export interface EarningsData {
+  today: string;
+  upcoming: UpcomingReport[];
+  reported: PublishedReport[];
 }
 
 // ── IV cost score (backend/utils/iv_score.py) ───────────────────────────────

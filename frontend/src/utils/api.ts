@@ -6,7 +6,7 @@ import type {
   WatchlistItem,
   Recommendation,
   NewsItem,
-  CatalystEvent,
+  EarningsData,
   OptionsSnapshot,
   SystemStatus,
   WatchlistChanges,
@@ -179,10 +179,8 @@ export const getNews = (params?: {
 export const getBreakingNews = (params?: { hours?: number; limit?: number }) =>
   api.get<BreakingNewsItem[]>('/news/breaking', { params }).then((r) => r.data);
 
-export const getCatalysts = () =>
-  api.get<CatalystEvent[]>('/catalysts').then((r) =>
-    r.data.map((c) => parseNumericFields(c, ['consensus_eps'])),
-  );
+export const getEarnings = (ticker?: string) =>
+  api.get<EarningsData>('/earnings', { params: { ticker } }).then((r) => r.data);
 
 export const getOptions = (ticker: string) =>
   api

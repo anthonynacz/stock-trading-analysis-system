@@ -7,6 +7,7 @@ const primaryLinks = [
   { to: '/', label: 'Home' },
   { to: '/positions', label: 'Positions' },
   { to: '/check', label: 'Check a trade' },
+  { to: '/news', label: 'News & earnings' },
   { to: '/signals', label: 'Signals' },
   { to: '/research', label: 'Research' },
   { to: '/radar', label: 'Radar' },

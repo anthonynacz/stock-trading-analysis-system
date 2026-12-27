@@ -45,6 +45,44 @@ def pick_relevant(rows: list[Any], today: date) -> Any | None:
     return None
 
 
+def report_reaction(closes: list[tuple[date, float]], day: date, when: str | None) -> float | None:
+    """% move over the first session that knew the report, from daily closes in date order: before the open = the
+    report day against the close before it, after the close = the next session against the report day. None when the
+    time of day is not known or a close is missing."""
+    if when not in ("BMO", "AMC"):
+        return None
+    i = next((k for k, (d, _) in enumerate(closes) if d == day), None)
+    if i is None:
+        return None
+    a, b = (i - 1, i) if when == "BMO" else (i, i + 1)
+    if a < 0 or b >= len(closes) or not closes[a][1]:
+        return None
+    return round((closes[b][1] / closes[a][1] - 1) * 100, 2)
+
+
+def split_reports(rows: list[Any], today: date, pending_days: int = 3) -> tuple[list[Any], list[Any]]:
+    """(upcoming, reported) from stored rows in date order. Upcoming: the next date of each ticker, today included
+    until its result is in. Reported: past or today's rows with a result, newest first, plus rows of the last
+    `pending_days` still without one, unless a later date of the same report exists (it moved)."""
+    by_ticker: dict[str, list[Any]] = {}
+    for r in rows:
+        by_ticker.setdefault(r.ticker, []).append(r)
+    upcoming, reported = [], []
+    for own in by_ticker.values():
+        ahead = [r for r in own if r.earnings_date >= today and r.actual_eps is None]
+        upcoming += ahead[:1]
+        for r in own:
+            if r.actual_eps is not None and r.earnings_date <= today:
+                reported.append(r)
+            elif (r.actual_eps is None and today - timedelta(days=pending_days) <= r.earnings_date < today
+                  and not any(0 < (x.earnings_date - r.earnings_date).days <= SAME_REPORT_DAYS for x in own)):
+                reported.append(r)
+    upcoming.sort(key=lambda r: (r.earnings_date, r.ticker))
+    reported.sort(key=lambda r: r.ticker)
+    reported.sort(key=lambda r: r.earnings_date, reverse=True)
+    return upcoming, reported
+
+
 def report_before_expiry(expiry: date, earnings_date: date, earnings_time: str | None) -> bool:
     """Does the company report while the option is alive? After the close on the expiry day is too late."""
     return earnings_date < expiry or (earnings_date == expiry and earnings_time != "AMC")

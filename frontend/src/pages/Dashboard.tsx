@@ -4,8 +4,6 @@ import type { Recommendation, IndustryRecommendation } from '../types';
 import {
   useWatchlist,
   useRecommendations,
-  useNews,
-  useCatalysts,
   useStatus,
   usePipelineDates,
   useBreakingNews,
@@ -20,9 +18,6 @@ import RecommendationCard from '../components/RecommendationCard';
 import { ScoreNote } from '../components/ui/ScoreNote';
 import SelectionActionBar from '../components/SelectionActionBar';
 import RotationPreviewModal from '../components/RotationPreviewModal';
-import NewsTimeline from '../components/NewsTimeline';
-import NewsModeSelector from '../components/NewsModeSelector';
-import CatalystCalendar from '../components/CatalystCalendar';
 import WatchlistStrikes from '../components/WatchlistStrikes';
 import IndustryCard from '../components/IndustryCard';
 import BreakingNews, { type DetailFocus } from '../components/BreakingNews';
@@ -93,9 +88,6 @@ export default function Dashboard() {
   // and the recommendations list (keyed by ticker so the two views stay in sync).
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [rotateModalTickers, setRotateModalTickers] = useState<string[] | null>(null);
-  const [newsMode, setNewsMode] = useState<'general' | 'watchlist' | 'ticker'>('general');
-  const [newsTicker, setNewsTicker] = useState('');
-  const [newsIndustry, setNewsIndustry] = useState('');
   const [watchlistOpen, setWatchlistOpen] = useState<boolean>(
     () => localStorage.getItem('vela.watchlist_open') === '1',
   );
@@ -140,12 +132,6 @@ export default function Dashboard() {
   const recommendations = useRecommendations(undefined, undefined, selectedDate, recSort);
   const watchlistChanges = useWatchlistChanges(selectedDate);
   const breaking = useBreakingNews(4, 12);
-  const news = useNews({
-    mode: newsMode,
-    ticker: newsMode === 'ticker' && newsTicker ? newsTicker : undefined,
-    industry: newsIndustry || undefined,
-  });
-  const catalysts = useCatalysts();
   const status = useStatus();
 
   const [industries, setIndustries] = useState<IndustryRecommendation[]>([]);
@@ -165,12 +151,6 @@ export default function Dashboard() {
       cancelled = true;
     };
   }, [selectedDate]);
-
-  const industryNames = useMemo(
-    () =>
-      [...new Set(industries.map((i) => i.industry).filter(Boolean) as string[])].sort(),
-    [industries],
-  );
 
   // Find watchlist item for selected ticker
   const selectedItem = selectedTicker
@@ -219,8 +199,6 @@ export default function Dashboard() {
     watchlist.refetch();
     recommendations.refetch();
     watchlistChanges.refetch();
-    news.refetch();
-    catalysts.refetch();
     status.refetch();
     pipelineDates.refetch();
   };
@@ -306,21 +284,6 @@ export default function Dashboard() {
             />
           </section>
         )}
-
-        {/* Upcoming Catalysts — earnings in the next 14 days for the watchlist, near the top so it is seen
-            before the long lists; scrolls inside its box on busy earnings weeks */}
-        <section>
-          <h2 className="text-xl font-bold text-text-primary mb-4">Upcoming Catalysts</h2>
-          <div className="bg-card border border-border rounded-lg p-4 max-h-[26rem] overflow-y-auto">
-            {catalysts.loading && !catalysts.data ? (
-              <LoadingRow />
-            ) : catalysts.error ? (
-              <ErrorBox message={catalysts.error} />
-            ) : (
-              <CatalystCalendar events={catalysts.data ?? []} />
-            )}
-          </div>
-        </section>
 
         {/* Signals + Ticker Detail — two-column layout */}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -470,37 +433,6 @@ export default function Dashboard() {
           <WatchlistStrikes selectedDate={selectedDate} />
         </section>
 
-        {/* News */}
-        <div>
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-text-primary">News</h2>
-              <NewsModeSelector
-                mode={newsMode}
-                onModeChange={setNewsMode}
-                ticker={newsTicker}
-                onTickerChange={setNewsTicker}
-                watchlistTickers={(watchlist.data ?? []).map((w) => w.ticker)}
-              />
-            </div>
-            <div className="bg-card border border-border rounded-lg p-4">
-              {news.loading && !news.data ? (
-                <LoadingRow />
-              ) : news.error ? (
-                <ErrorBox message={news.error} />
-              ) : (
-                <NewsTimeline
-                  items={news.data ?? []}
-                  showTickers={newsMode !== 'general'}
-                  industries={industryNames}
-                  industry={newsIndustry}
-                  onIndustryChange={setNewsIndustry}
-                />
-              )}
-            </div>
-          </section>
-
-        </div>
         {/* Watchlist — collapsed by default; recommendations are the primary view */}
         <section>
           <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">

@@ -12,6 +12,7 @@ import LoginPage from './pages/LoginPage';
 
 // Landing page and LoginPage stay eager; everything else is its own chunk.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const NewsPage = lazy(() => import('./pages/NewsPage'));
 const TradeCheckPage = lazy(() => import('./pages/TradeCheckPage'));
 const ResearchPage = lazy(() => import('./pages/ResearchPage'));
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage'));
@@ -51,6 +52,7 @@ function App() {
               <Route element={<ProtectedLayout />}>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/signals" element={<Dashboard />} />
+                <Route path="/news" element={<NewsPage />} />
                 <Route path="/check" element={<TradeCheckPage />} />
                 <Route path="/research" element={<ResearchPage />} />
                 <Route path="/options-lab" element={<OptionsLabPage />} />

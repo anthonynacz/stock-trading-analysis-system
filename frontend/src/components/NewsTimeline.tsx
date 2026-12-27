@@ -5,7 +5,9 @@ import { SENTIMENT_COLOR, IMPACT_COLORS } from '../utils/theme';
 
 interface NewsTimelineProps {
   items: NewsItem[];
-  showTickers?: boolean;
+  /** Makes the ticker badges buttons. */
+  onTicker?: (ticker: string) => void;
+  emptyText?: string;
   industries?: string[];
   industry?: string;
   onIndustryChange?: (industry: string) => void;
@@ -26,7 +28,8 @@ const PAGE_SIZE = 15;
 
 function NewsTimeline({
   items,
-  showTickers = false,
+  onTicker,
+  emptyText = 'No news available',
   industries,
   industry,
   onIndustryChange,
@@ -124,7 +127,7 @@ function NewsTimeline({
 
       {/* Items */}
       {filtered.length === 0 ? (
-        <EmptyCard>No news available</EmptyCard>
+        <EmptyCard>{emptyText}</EmptyCard>
       ) : (
         <div className="space-y-1">
           {paged.map((item) => (
@@ -153,7 +156,7 @@ function NewsTimeline({
               </div>
 
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-0.5">
                   {item.published_at && (
                     <span className="text-text-secondary text-[10px] whitespace-nowrap">
                       {formatTime(item.published_at)}
@@ -175,17 +178,18 @@ function NewsTimeline({
                       {item.impact_level}
                     </span>
                   )}
-                  {showTickers && item.related_tickers?.length > 0 && (
+                  {item.related_tickers?.length > 0 && (
                     <>
                       {item.related_tickers.map((r) => (
-                        <span
+                        <button
                           key={r.ticker}
-                          className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-accent-900/30 text-accent-400 border border-accent-700/30"
-                          style={{ opacity: 0.4 + r.relevance_score * 0.6 }}
-                          title={`${r.relevance_source} (${r.relevance_score})`}
+                          type="button"
+                          onClick={() => onTicker?.(r.ticker)}
+                          className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-accent-900/30 text-accent-400 border border-accent-700/30 hover:bg-accent-800/50 transition-colors"
+                          title={`Show only ${r.ticker}`}
                         >
                           {r.ticker}
-                        </span>
+                        </button>
                       ))}
                     </>
                   )}

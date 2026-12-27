@@ -641,22 +641,28 @@ async def test_stale_inputs_are_fetched_once_after_the_cheap_filter_and_recorded
     assert client2.get_analyst_ratings.call_count == 0 and client2.get_earnings_calendar.call_count == 0
 
 
-# ── Upcoming catalysts only list followed names ─────────────────────────────
+# ── Earnings only list followed names ───────────────────────────────────────
 
-def test_catalysts_skip_earnings_stored_only_for_rotation_candidates(db):
-    """Rotation scoring stores earnings dates of non-watchlist candidates; the Dashboard's catalysts must not
-    show them. Names on the watchlist (now or in an earlier stint) and held names stay."""
-    from api.routes import get_catalysts
+def test_earnings_skip_dates_stored_only_for_rotation_candidates(db):
+    """Rotation scoring stores earnings dates of non-watchlist candidates; the earnings list must not show them.
+    Names on the active watchlist and names the user holds stay; asking for one ticker shows it."""
+    import asyncio
+    from types import SimpleNamespace
 
-    soon = date.today() + timedelta(days=3)
+    from api.desk_routes import get_earnings
+    from radar.calendar_nyse import ET
+
+    soon = datetime.now(ET).date() + timedelta(days=3)
     add_member(db, "WATCH", SEC_A)
     old = add_member(db, "PAST", SEC_A)
     old.is_active = False
-    db.add(Position(ticker="HELD", position_type="CALL", quantity=1, entry_price=Decimal("2"), status="OPEN"))
-    db.add(Position(ticker="SOLD", position_type="CALL", quantity=1, entry_price=Decimal("2"), status="CLOSED"))
-    for t in ("WATCH", "PAST", "HELD", "SOLD", "CAND"):
+    for t, status, owner in (("HELD", "OPEN", 1), ("SOLD", "CLOSED", 1), ("OTHERS", "OPEN", 2)):
+        db.add(Position(ticker=t, position_type="CALL", quantity=1, entry_price=Decimal("2"), status=status, user_id=owner))
+    for t in ("WATCH", "PAST", "HELD", "SOLD", "OTHERS", "CAND"):
         db.add(EarningsCalendar(ticker=t, earnings_date=soon))
     db.commit()
-    import asyncio
-    events = asyncio.run(get_catalysts(db=AsyncOverSync(db)))
-    assert sorted(e["ticker"] if isinstance(e, dict) else e.ticker for e in events) == ["HELD", "PAST", "WATCH"]
+    user = SimpleNamespace(id=1)
+    out = asyncio.run(get_earnings(ticker=None, db=AsyncOverSync(db), user=user))
+    assert [(r["ticker"], r["held"], r["days"]) for r in out["upcoming"]] == [("HELD", True, 3), ("WATCH", False, 3)]
+    one = asyncio.run(get_earnings(ticker="cand", db=AsyncOverSync(db), user=user))
+    assert [r["ticker"] for r in one["upcoming"]] == ["CAND"]
