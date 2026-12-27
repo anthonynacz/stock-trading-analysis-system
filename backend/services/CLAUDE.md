@@ -274,6 +274,11 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   last reports 16 of 20 (exactly the bar). Limits: FMP's rows were last updated a median of 1,276 days after the report, so an
   expectation "as known then" is not proven; the delisted list works only at `/api/v3/delisted-companies` (100 a page, page 50
   = Sept 2025; `/stable/` past page 0 is HTTP 402); 248 stored tickers have daily bars since early 2018 (today's list, so mostly survivors).
+- **Earnings drift study** (`services/earnings_drift_study.py`; deploy requests `earnings-drift` = the FMP download, no extra cost,
+  and `earnings-drift-report`): do shares keep moving for 20 sessions after a big beat / miss or a big reaction. Names come from
+  FMP's past calendar, so vanished companies are in. Rules, six groups and pass marks were fixed in the docstring before any
+  result: do not tune them. Entries from 2026-01-01 are sealed: counted, never measured, kept for one clean second look at a
+  rule that passes. Files in `/backups/radar/earnings-drift`.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
