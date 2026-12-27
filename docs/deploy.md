@@ -116,6 +116,8 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   - `earnings-drift` starts `python -m services.earnings_drift_study run` **detached** in the backend container: past report
     dates and share prices from FMP (about 1,600 requests, no extra cost), files on the backup volume.
   - `earnings-drift-report` changes nothing: the download's progress, then its results. Aggregates only.
+  - `slow-rules` changes nothing: `python -m services.slow_rules_study`, monthly trend and momentum rules on funds and stocks
+    against holding index funds (needs the finished `earnings-drift` files; asks Yahoo for 15 price histories).
 - **The radar phase study** (`backend/radar/docs/phase-study.md`, read-only for production):
   - `radar-phase-study` starts `python -m radar.tools.phase_study auto` **detached** in the running radar container
     (`docker compose exec -d`, without `DATABASE_URL`, single-threaded, niced) and returns after one status print.

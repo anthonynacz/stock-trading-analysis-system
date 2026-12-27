@@ -284,6 +284,10 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   +0.42% [-0.29, +1.22], up +0.27% [-0.23, +0.78], down +0.21% [-0.29, +0.75], miss and down -0.27% [-0.97, +0.38]: NOT SHOWN;
   beat and up -0.17% [-0.88, +0.57]: NOT ENOUGH DATA (59 months, 60 needed). Only "miss" could still reach the 1% options need. About
   names trading $50M+ a day only (11,137 smaller events left out). The sealed year was not opened.
+- **Slow rules study** (`services/slow_rules_study.py`, deploy request `slow-rules`, read-only): monthly trend and momentum rules
+  on funds (Yahoo, since the 1990s) and stocks (the `earnings-drift` files, eligible only by what was known at the time)
+  against holding SPY and half IVW / half IWM, in a $17,000 account with the owner's fees. Textbook settings, six rules and
+  pass marks fixed in the docstring before any result: do not tune them. A pass goes on to paper, not to money.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
