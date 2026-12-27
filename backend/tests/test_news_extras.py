@@ -257,10 +257,10 @@ async def reader_outputs(maker, monkeypatch) -> dict:
 
         api = {}
         for mode, ticker, industry in (("general", None, None), ("general", "AAPL", None), ("ticker", "AAPL", None),
-                                       ("watchlist", None, None), ("general", None, "Consumer/Cloud/Enterprise")):
+                                       ("followed", None, None), ("held", None, None), ("general", None, "Consumer/Cloud/Enterprise")):
             api[f"{mode}:{ticker}:{industry}"] = _dump(await routes.get_news(
                 ticker=ticker, mode=mode, category=None, impact_level=None, industry=industry, min_relevance=0.3,
-                limit=50, db=s))
+                limit=50, db=s, user=user))
         out["api_news"] = api
         # SQLite has no DATE cast (CAST(x AS DATE) gives a number): spell the day as date() for this test only.
         from sqlalchemy import type_coerce
@@ -282,7 +282,7 @@ async def test_extra_rows_change_no_reader(db, monkeypatch):
     await seed_legacy(db)
     before = await reader_outputs(db, monkeypatch)
     assert before["sentiment"]["total_count"] == 3 and before["breaking"] and before["alerts"][0] >= 1
-    assert before["api_news"]["general:None:None"]
+    assert before["api_news"]["general:None:None"] and before["api_news"]["followed:None:None"]
     await seed_extras(db)
     async with db() as s:
         assert (await s.execute(select(func.count()).select_from(MarketNews).where(extra_news()))).scalar() == 9

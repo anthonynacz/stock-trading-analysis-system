@@ -275,18 +275,6 @@ class RecommendationResponse(BaseModel):
     suggested_options: list[SuggestedOptionResponse] = []
 
 
-class CatalystResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    ticker: str
-    earnings_date: Optional[date] = None
-    earnings_time: Optional[str] = None
-    fiscal_quarter: Optional[str] = None
-    consensus_eps: Optional[Decimal] = None
-    days_until: Optional[int] = None
-    window_status: str  # APPROACHING / ACTIVE / POST
-
-
 class SystemStatusResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

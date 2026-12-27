@@ -13,6 +13,8 @@ interface BreakingNewsProps {
   hours: number;
   /** Opens the ticker detail panel; `focus === 'strikes'` auto-runs the strike recommender. */
   onOpenDetail: (ticker: string, focus?: DetailFocus) => void;
+  /** The "Strikes" shortcut; off where there is no detail panel to open. */
+  strikes?: boolean;
 }
 
 function sentimentClasses(score: number | null): string {
@@ -54,7 +56,7 @@ function RevisionDelta({ t }: { t: BreakingNewsTicker }) {
   );
 }
 
-function BreakingNews({ items, loading, error, hours, onOpenDetail }: BreakingNewsProps) {
+function BreakingNews({ items, loading, error, hours, onOpenDetail, strikes = true }: BreakingNewsProps) {
   if (loading && !items) return <LoadingRow label="Checking for breaking news…" py="py-2" size={3} />;
   // Supplementary strip: a failed fetch must not shout at the top of the page.
   if (error) {
@@ -134,7 +136,7 @@ function BreakingNews({ items, loading, error, hours, onOpenDetail }: BreakingNe
                 {item.published_at ? formatRelativeTime(item.published_at) : ''}
               </span>
               {primary && <RevisionDelta t={primary} />}
-              {primary?.recommendation && (
+              {strikes && primary?.recommendation && (
                 <button
                   type="button"
                   onClick={() => onOpenDetail(primary.ticker, 'strikes')}
@@ -144,7 +146,7 @@ function BreakingNews({ items, loading, error, hours, onOpenDetail }: BreakingNe
                   Strikes
                 </button>
               )}
-              {held && !primary?.recommendation && (
+              {strikes && held && !primary?.recommendation && (
                 <span className="text-[10px] text-amber-300 shrink-0">Held position</span>
               )}
             </li>

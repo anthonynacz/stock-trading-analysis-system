@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import BreakingNews from '../components/BreakingNews';
+import EarningsSoon from '../components/desk/EarningsSoon';
 import OpenTrades from '../components/desk/OpenTrades';
 import OptionMoney from '../components/desk/OptionMoney';
 import Scoreboard from '../components/desk/Scoreboard';
@@ -46,6 +47,7 @@ export default function HomePage() {
         loading={news.loading}
         error={null}
         hours={24}
+        strikes={false}
         onOpenDetail={(t) => navigate(`/signals?ticker=${encodeURIComponent(t)}`)}
       />
 
@@ -58,6 +60,7 @@ export default function HomePage() {
           ) : (
             <OpenTrades positions={positions.data ?? []} />
           )}
+          <EarningsSoon />
           {board.data && <OptionMoney data={board.data} />}
         </div>
         <div className="lg:col-span-3 lg:order-1">
