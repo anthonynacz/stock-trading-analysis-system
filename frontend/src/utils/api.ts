@@ -6,6 +6,7 @@ import type {
   WatchlistItem,
   Recommendation,
   NewsItem,
+  AnalystChange,
   EarningsData,
   OptionsSnapshot,
   SystemStatus,
@@ -178,6 +179,9 @@ export const getNews = (params?: {
 
 export const getBreakingNews = (params?: { hours?: number; limit?: number }) =>
   api.get<BreakingNewsItem[]>('/news/breaking', { params }).then((r) => r.data);
+
+export const getAnalystChanges = (ticker?: string) =>
+  api.get<AnalystChange[]>('/analyst-changes', { params: { ticker } }).then((r) => r.data);
 
 export const getEarnings = (ticker?: string) =>
   api.get<EarningsData>('/earnings', { params: { ticker } }).then((r) => r.data);

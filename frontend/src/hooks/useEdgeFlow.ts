@@ -4,6 +4,7 @@ import {
   getRecommendations,
   getNews,
   getBreakingNews,
+  getAnalystChanges,
   getEarnings,
   getStatus,
   getPipelineDates,
@@ -21,6 +22,7 @@ import type {
   WatchlistItem,
   Recommendation,
   NewsItem,
+  AnalystChange,
   EarningsData,
   SystemStatus,
   WatchlistChanges,
@@ -179,6 +181,12 @@ export function useBreakingNews(hours = 4, limit = 12): HookResult<BreakingNewsI
 export function useEarnings(ticker?: string): HookResult<EarningsData> {
   const fetcher = useCallback(() => getEarnings(ticker), [ticker]);
   return usePolledQuery(fetcher, 'Failed to fetch earnings', { pollMs: 300_000 });
+}
+
+/** Analyst changes of the last 14 days: the names the user follows, or one ticker. */
+export function useAnalystChanges(ticker?: string): HookResult<AnalystChange[]> {
+  const fetcher = useCallback(() => getAnalystChanges(ticker), [ticker]);
+  return usePolledQuery(fetcher, 'Failed to fetch analyst changes', { pollMs: 300_000 });
 }
 
 export function useStatus(): HookResult<SystemStatus> {

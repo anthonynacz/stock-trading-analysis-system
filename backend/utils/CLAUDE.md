@@ -69,3 +69,7 @@ Design: `docs/iv-score-design.md`.
 ## Maintaining this file
 
 Update this file when you add/swap a data source, change a fallback chain, discover a new yfinance sanitization gotcha, change the FinBERT model or scoring contract, or extend the geopolitical event/sector map. Full rules in the root `CLAUDE.md` § Maintaining these files. Surface what you changed in your reply.
+
+## News labels (`news_kind.py`, display only)
+
+`news_kind(headline)` gives the label shown with a headline (`kind` in `/api/news` and breaking news). The stored `category` stays what the score reads, but cannot be shown: its keywords match inside other words and MACRO is also its "nothing matched". Rules were tuned on ~9,000 real headlines (about 70% fit no label and get none); cases in `tests/test_news_kind.py`.

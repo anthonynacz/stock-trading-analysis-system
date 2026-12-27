@@ -207,6 +207,25 @@ export interface BreakingNewsTicker {
   recommendation: BreakingNewsRec | null;
 }
 
+/** What a headline is about (backend/utils/news_kind.py); looks in components/desk/newsKinds.ts. */
+export type NewsKind =
+  | 'UPGRADE' | 'DOWNGRADE' | 'TARGET_UP' | 'TARGET_DOWN' | 'ANALYST' | 'EARNINGS' | 'GEOPOLITICAL' | 'ECONOMY'
+  | 'DEAL' | 'INSIDER' | 'LEGAL' | 'PRODUCT' | 'OTHER';
+
+/** GET /analyst-changes: upgrades, downgrades, new coverage and moved price targets of the last 14 days. */
+export interface AnalystChange {
+  id: number;
+  ticker: string;
+  held: boolean;
+  firm: string;
+  date: string;
+  change: 'UPGRADE' | 'DOWNGRADE' | 'NEW' | 'TARGET_UP' | 'TARGET_DOWN';
+  previous_rating: string | null;
+  new_rating: string | null;
+  previous_pt: number | null;
+  new_pt: number | null;
+}
+
 export interface BreakingNewsItem {
   id: number;
   headline: string;
@@ -214,6 +233,7 @@ export interface BreakingNewsItem {
   source_url: string | null;
   category: string | null;
   impact_level: 'HIGH' | 'MEDIUM' | 'LOW' | null;
+  kind: NewsKind;
   sentiment_score: number | null;
   published_at: string | null;
   tickers: BreakingNewsTicker[];
@@ -237,18 +257,6 @@ export interface BreakingNewsTicker {
   recommendation: BreakingNewsRec | null;
 }
 
-export interface BreakingNewsItem {
-  id: number;
-  headline: string;
-  source: string | null;
-  source_url: string | null;
-  category: string | null;
-  impact_level: 'HIGH' | 'MEDIUM' | 'LOW' | null;
-  sentiment_score: number | null;
-  published_at: string | null;
-  tickers: BreakingNewsTicker[];
-}
-
 export interface NewsItem {
   id: number;
   ticker: string | null;
@@ -258,6 +266,7 @@ export interface NewsItem {
   category: string | null;
   sentiment_score: number | null;
   impact_level: 'HIGH' | 'MEDIUM' | 'LOW' | null;
+  kind: NewsKind;
   published_at: string | null;
   source_url: string | null;
   related_tickers: NewsTickerRelevance[];

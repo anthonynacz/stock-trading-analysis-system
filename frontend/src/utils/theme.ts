@@ -77,12 +77,6 @@ export const PHASE_COLORS: Record<string, string> = {
   failed: PALETTE.red,
 };
 
-export const IMPACT_COLORS: Record<string, string> = {
-  HIGH: PALETTE.red,
-  MEDIUM: PALETTE.amber,
-  LOW: PALETTE.gray,
-};
-
 // Tailwind-class variant for chips (amber HIGH, gray otherwise).
 export const IMPACT_CLASSES: Record<string, string> = {
   HIGH: 'bg-amber-900/40 text-amber-400',

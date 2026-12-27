@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import NewsTimeline from '../components/NewsTimeline';
+import { AnalystChanges } from '../components/desk/AnalystChanges';
 import { PublishedReports, UpcomingReports } from '../components/desk/EarningsLists';
+import TopStories from '../components/desk/TopStories';
+import { loudIds, topStories } from '../components/desk/newsPriority';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { TabBar } from '../components/ui/TabBar';
 import { ErrorBox, LoadingRow } from '../components/ui/feedback';
-import { useEarnings, useNews } from '../hooks/useEdgeFlow';
+import { useAnalystChanges, useEarnings, useNews, usePositions } from '../hooks/useEdgeFlow';
 import { getIndustries } from '../utils/api';
 
+type Part = 'news' | 'analysts' | 'earnings';
 type Scope = 'followed' | 'held' | 'general';
 
 const SCOPES: { key: Scope; label: string; title: string }[] = [
@@ -28,7 +32,7 @@ export default function NewsPage() {
   const ticker = (params.get('ticker') ?? '').trim().toUpperCase();
   const scope: Scope = SCOPES.find((s) => s.key === params.get('scope'))?.key ?? 'followed';
   const [typed, setTyped] = useState(ticker);
-  const [part, setPart] = useState<'news' | 'earnings'>('news');
+  const [part, setPart] = useState<Part>('news');
   const [industry, setIndustry] = useState('');
   const [industries, setIndustries] = useState<string[]>([]);
 
@@ -53,6 +57,13 @@ export default function NewsPage() {
   });
   const earnings = useEarnings(ticker || undefined);
 
+  const analysts = useAnalystChanges(ticker || undefined);
+  const positions = usePositions('OPEN');
+  const held = useMemo(() => new Set((positions.data ?? []).map((p) => p.ticker)), [positions.data]);
+  const top = useMemo(() => topStories(news.data ?? [], held), [news.data, held]);
+  const feed = useMemo(() => (news.data ?? []).filter((n) => !top.includes(n)), [news.data, top]);
+  const loud = useMemo(() => loudIds(feed, held), [feed, held]);
+
   const show = (next: { scope?: Scope; ticker?: string }) => {
     const q = new URLSearchParams();
     if (next.ticker) q.set('ticker', next.ticker);
@@ -70,6 +81,12 @@ export default function NewsPage() {
     () => (earnings.data?.reported ?? []).filter((r) => !onlyHeld || r.held),
     [earnings.data, onlyHeld],
   );
+
+  const changes = useMemo(
+    () => (analysts.data ?? []).filter((c) => !onlyHeld || c.held),
+    [analysts.data, onlyHeld],
+  );
+  const whose = ticker || (onlyHeld ? 'Your open trades' : 'Names you follow');
 
   return (
     <div className="max-w-7xl mx-auto px-3 py-4 sm:px-4 sm:py-6 space-y-4 sm:space-y-6">
@@ -108,15 +125,31 @@ export default function NewsPage() {
       </div>
 
       {/* Side by side from lg up; one at a time below, so neither buries the other */}
-      <TabBar<'news' | 'earnings'>
+      <TabBar<Part>
         className="lg:hidden"
-        tabs={[{ key: 'news', label: 'News' }, { key: 'earnings', label: 'Earnings' }]}
+        tabs={[{ key: 'news', label: 'News' }, { key: 'analysts', label: 'Analysts' }, { key: 'earnings', label: 'Earnings' }]}
         active={part}
         onChange={setPart}
       />
 
+      <div className={`${part === 'news' ? '' : 'hidden'} lg:block`}>
+        <TopStories items={top} held={held} onTicker={onTicker} />
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6 items-start">
-        <div className={`${part === 'earnings' ? '' : 'hidden'} lg:block lg:col-span-2 lg:order-2 space-y-4 sm:space-y-6`}>
+        <div className={`${part === 'news' ? 'hidden' : ''} lg:block lg:col-span-2 lg:order-2 space-y-4 sm:space-y-6`}>
+          <section className={`${part === 'analysts' ? '' : 'hidden'} lg:block bg-card border border-border rounded-lg p-4`}>
+            <h2 className="text-sm font-bold text-text-primary">Analyst changes</h2>
+            <p className="text-[11px] text-text-secondary">{whose}, last 14 days, as published by the firms.</p>
+            {analysts.error && !analysts.data ? (
+              <ErrorBox message={analysts.error} />
+            ) : analysts.loading && !analysts.data ? (
+              <LoadingRow />
+            ) : (
+              <AnalystChanges key={`${scope}|${ticker}`} rows={changes} onTicker={onTicker} />
+            )}
+          </section>
+          <div className={`${part === 'earnings' ? '' : 'hidden'} lg:block space-y-4 sm:space-y-6`}>
           {earnings.error && !earnings.data ? (
             <ErrorBox message={earnings.error} />
           ) : earnings.loading && !earnings.data ? (
@@ -126,7 +159,7 @@ export default function NewsPage() {
               <section className="bg-card border border-border rounded-lg p-4">
                 <h2 className="text-sm font-bold text-text-primary">Coming up</h2>
                 <p className="text-[11px] text-text-secondary">
-                  {ticker || (onlyHeld ? 'Your open trades' : 'Names you follow')}, next 30 days. New York dates, with the expected earnings per share.
+                  {whose}, next 30 days. New York dates, with the expected earnings per share.
                 </p>
                 <UpcomingReports rows={upcoming} onTicker={onTicker} />
               </section>
@@ -137,13 +170,15 @@ export default function NewsPage() {
               </section>
             </>
           )}
+          </div>
         </div>
 
         <section className={`${part === 'news' ? '' : 'hidden'} lg:block lg:col-span-3 lg:order-1 bg-card border border-border rounded-lg p-4 space-y-3`}>
           <div>
-            <h2 className="text-sm font-bold text-text-primary">News</h2>
+            <h2 className="text-sm font-bold text-text-primary">{top.length > 0 ? 'More news' : 'News'}</h2>
             <p className="text-[11px] text-text-secondary">
-              The number is the tone of the text, from -1 to +1. In our test it did not predict prices.
+              Big: upgrades, downgrades, results and strongly worded events, your open trades first. The number is the tone
+              of the text, from -1 to +1; in our test it did not predict prices.
             </p>
           </div>
           {news.loading && !news.data ? (
@@ -153,12 +188,13 @@ export default function NewsPage() {
           ) : (
             <NewsTimeline
               key={`${scope}|${ticker}`}
-              items={news.data ?? []}
+              items={feed}
+              loud={loud}
               industries={ticker || industries.length === 0 ? undefined : industries}
               industry={industry}
               onIndustryChange={setIndustry}
               onTicker={onTicker}
-              emptyText={ticker ? `No news stored for ${ticker}. News is collected for the names you follow.` : EMPTY[scope]}
+              emptyText={top.length > 0 ? 'Nothing beyond the stories above' : ticker ? `No news stored for ${ticker}. News is collected for the names you follow.` : EMPTY[scope]}
             />
           )}
         </section>

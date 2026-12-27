@@ -20,6 +20,7 @@ GET  /api/recommendations              # Recs; ?action=&min_conviction=&date=&so
 GET  /api/recommendations/{ticker}     # Ticker rec history (last 30 days)
 GET  /api/news                         # News feed; ?mode=general|ticker|followed|held&ticker=&min_relevance=0.3&category=&impact_level=&limit=
 GET  /api/news/breaking                # Material headlines (intraday materiality rule) for watchlist + held tickers; ?hours=4&limit=20. Each item lists tickers with today's rec + revision diff when that headline triggered the rescore (services/breaking_news.py)
+GET  /api/analyst-changes              # Upgrades, downgrades, new coverage, moved targets, 14 days: followed names or ?ticker= (display only, Yahoo rows included)
 GET  /api/earnings                     # Reports coming up (30 days) and just out (14 days: result, expectation, first-session move) for followed names, or ?ticker= (api/desk_routes.py)
 GET  /api/reports/daily                # Download PDF daily report; ?date= (default today)
 GET  /api/options/watchlist/strikes     # Strike recs for all watchlist tickers; ?budget=; per-ticker quote_source (MarketData cached only)

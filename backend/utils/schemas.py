@@ -4,6 +4,8 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from utils.news_kind import news_kind
+
 
 class WatchlistItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -177,6 +179,7 @@ class MarketNewsResponse(BaseModel):
     category: Optional[str] = None
     sentiment_score: Optional[Decimal] = None
     impact_level: Optional[str] = None
+    kind: str = "OTHER"        # what the headline is about (utils/news_kind.py); shown, never scored
     published_at: Optional[datetime] = None
     source_url: Optional[str] = None
     related_tickers: list[NewsTickerRelevanceResponse] = []
@@ -193,6 +196,7 @@ class MarketNewsResponse(BaseModel):
             category=news.category,
             sentiment_score=news.sentiment_score,
             impact_level=news.impact_level,
+            kind=news_kind(news.headline),
             published_at=news.published_at,
             source_url=news.source_url,
             related_tickers=[

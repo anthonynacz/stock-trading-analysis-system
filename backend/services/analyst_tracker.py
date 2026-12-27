@@ -59,6 +59,58 @@ def merge_for_display(rows: list[AnalystRating], limit: int = 12) -> list[Analys
     return sorted(yahoo + rest, key=lambda r: r.published_at, reverse=True)[:limit]
 
 
+# Words firms use for the same grade, lowest first. Two firms' "Outperform" and "Buy" are the same step here.
+_GRADES: tuple[frozenset[str], ...] = tuple(frozenset(g.split("|")) for g in (
+    "strong sell",
+    "sell|underperform|underweight|reduce|negative|below average|sector underperform|market underperform|underperformer",
+    "hold|neutral|equal weight|equalweight|market perform|sector perform|peer perform|sector weight|perform|in line|inline|mixed|average|fair value",
+    "buy|outperform|overweight|positive|accumulate|add|above average|sector outperform|market outperform|outperformer|speculative buy|long term buy",
+    "strong buy|top pick|conviction buy",
+))
+
+
+def _grade(name: str | None) -> int | None:
+    n = " ".join((name or "").lower().replace("-", " ").split())
+    return next((i for i, words in enumerate(_GRADES) if n in words), None)
+
+
+def rating_change(previous_rating: str | None, new_rating: str | None, previous_pt, new_pt) -> str | None:
+    """UPGRADE, DOWNGRADE, NEW (coverage started), TARGET_UP, TARGET_DOWN, or None when nothing moved. Shown only: the
+    score has its own reading (recommendation_engine._is_upgrade)."""
+    was, now = _grade(previous_rating), _grade(new_rating)
+    if was is not None and now is not None and was != now:
+        return "UPGRADE" if now > was else "DOWNGRADE"
+    if not (previous_rating or "").strip() and now is not None:
+        return "NEW"
+    if previous_pt and new_pt and previous_pt != new_pt:
+        return "TARGET_UP" if new_pt > previous_pt else "TARGET_DOWN"
+    return None
+
+
+def changes_for_display(rows: list[AnalystRating], held: set[str]) -> list[dict]:
+    """What analysts changed, all names together: newest day first, rating changes ahead of targets within a day."""
+    by_ticker: dict[str, list[AnalystRating]] = {}
+    for r in rows:
+        by_ticker.setdefault(r.ticker, []).append(r)
+    out = []
+    for ticker, own in by_ticker.items():
+        for r in merge_for_display(own, limit=len(own)):
+            change = rating_change(r.previous_rating, r.new_rating, r.previous_pt, r.new_pt)
+            if change is None:
+                continue
+            at = r.published_at.astimezone(timezone.utc)
+            # the feeds give a day only (00:00 UTC); Yahoo gives the time
+            day = at.date() if (at.hour, at.minute) == (0, 0) else at.astimezone(nyse.ET).date()
+            out.append({"id": r.id, "ticker": ticker, "held": ticker in held, "firm": r.analyst_firm, "date": day.isoformat(),
+                        "change": change, "previous_rating": r.previous_rating or None, "new_rating": r.new_rating or None,
+                        "previous_pt": float(r.previous_pt) if r.previous_pt else None,
+                        "new_pt": float(r.new_pt) if r.new_pt else None})
+    order = {"UPGRADE": 0, "DOWNGRADE": 0, "NEW": 1}
+    out.sort(key=lambda c: (order.get(c["change"], 2), c["ticker"], c["firm"]))
+    out.sort(key=lambda c: c["date"], reverse=True)
+    return out
+
+
 def insider_summary(trades: list[dict] | None, today: date, days: int = 90) -> dict | None:
     """Open-market purchases and sales of the last `days` (awards, exercises and gifts left out); None = no answer."""
     if trades is None:
