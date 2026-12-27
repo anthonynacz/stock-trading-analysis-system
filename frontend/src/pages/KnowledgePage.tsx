@@ -6,6 +6,7 @@ import { BRAND } from './knowledge/shared';
 
 type Section =
   | 'guide'
+  | 'evidence'
   | 'signals'
   | 'classification'
   | 'watchlist'
@@ -17,7 +18,8 @@ type Section =
   | 'pipeline';
 
 const TABS: { key: Section; label: string }[] = [
-  { key: 'guide', label: 'Trading Guide' },
+  { key: 'guide', label: 'How to use' },
+  { key: 'evidence', label: 'Test results' },
   { key: 'signals', label: 'Signal Stacking' },
   { key: 'classification', label: 'Classification' },
   { key: 'watchlist', label: 'Watchlist Scoring' },
@@ -33,6 +35,7 @@ const DEFAULT_TAB: Section = 'guide';
 
 const TAB_COMPONENTS: Record<Section, React.LazyExoticComponent<() => JSX.Element>> = {
   guide: lazy(() => import('./knowledge/TradingGuideTab')),
+  evidence: lazy(() => import('./knowledge/EvidenceTab')),
   signals: lazy(() => import('./knowledge/SignalsTab')),
   classification: lazy(() => import('./knowledge/ClassificationTab')),
   watchlist: lazy(() => import('./knowledge/WatchlistTab')),
@@ -64,7 +67,7 @@ export default function KnowledgePage() {
       <div className="max-w-5xl mx-auto px-3 py-4 sm:px-4 sm:py-8">
         <h1 className="text-2xl font-bold mb-1">Knowledge Base</h1>
         <p className="text-sm text-text-secondary mb-6">
-          Reference guide for {BRAND}'s signal stacking, scoring, and pipeline mechanics.
+          How {BRAND} works, what was tested, and what came out.
         </p>
 
         <TabBar tabs={TABS} active={activeTab} onChange={setActiveTab} size="md" className="mb-6" />

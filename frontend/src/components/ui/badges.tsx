@@ -23,7 +23,7 @@ export interface ColorPillProps {
 export function ColorPill({ label, color, size = 'xs', bordered = false, className = '', title }: ColorPillProps) {
   return (
     <span
-      className={`rounded font-bold uppercase ${PILL_SIZE[size]} ${className}`}
+      className={`rounded font-bold uppercase whitespace-nowrap ${PILL_SIZE[size]} ${className}`}
       style={{
         backgroundColor: `${color}22`,
         color,
@@ -36,7 +36,7 @@ export function ColorPill({ label, color, size = 'xs', bordered = false, classNa
   );
 }
 
-/** Action pill (STRONG BUY / BUY / …). Unknown actions fall back to gray. */
+/** Signal summary pill (Strongly positive … Strongly negative). Unknown actions fall back to gray. */
 export function ActionBadge({ action, ...rest }: { action: string } & Omit<ColorPillProps, 'label' | 'color'>) {
   return <ColorPill label={getActionLabel(action)} color={ACTION_COLORS[action] ?? PALETTE.gray} {...rest} />;
 }

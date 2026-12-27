@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { QuoteSource } from './ui/QuoteSource';
 import { useAuth } from '../contexts/AuthContext';
 import type { StrikeAllResult } from '../types';
+import { ContractNote } from './ui/ContractNote';
 import { getStrikeRecommendationsAll } from '../utils/api';
 import { fmtPrice } from '../utils/format';
 import { RiskLevel } from '../utils/options';
@@ -57,7 +58,7 @@ export default function StrikeRecommender({ ticker, autoRun = false }: StrikeRec
   return (
     <div className="space-y-3" ref={rootRef}>
       <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">
-        Strike Recommender
+        Strike finder
       </h4>
 
       <BudgetSlider value={budget} onChange={setBudget} />
@@ -99,13 +100,14 @@ export default function StrikeRecommender({ ticker, autoRun = false }: StrikeRec
 
           {activePair && (
             <div className="space-y-2">
+              <ContractNote />
               {activePair.recommended_call ? (
-                <StrikeCard rec={activePair.recommended_call} type="CALL" />
+                <StrikeCard rec={activePair.recommended_call} type="CALL" ticker={ticker} />
               ) : (
                 <p className="text-xs text-text-secondary italic">No call strikes found — try increasing budget</p>
               )}
               {activePair.recommended_put ? (
-                <StrikeCard rec={activePair.recommended_put} type="PUT" />
+                <StrikeCard rec={activePair.recommended_put} type="PUT" ticker={ticker} />
               ) : (
                 <p className="text-xs text-text-secondary italic">No put strikes found — try increasing budget</p>
               )}

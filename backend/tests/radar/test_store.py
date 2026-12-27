@@ -765,6 +765,7 @@ NEWS_ORIGIN_REVISION = "f2b8c4d6a913"  # market_news.provider / kind / is_extra 
 CONTRACT_QUOTES_REVISION = "b6d1f3a8c524"  # suggested_options quotes + positions.peak_price (services/exit_watch.py)
 RATING_SOURCE_REVISION = "d4a7e2c91b63"  # analyst_ratings.source (services/analyst_tracker.py)
 VOLUME_SHARE_REVISION = "e8b3c5d17f20"  # options_snapshots.volume_today_share
+MONEY_RULES_REVISION = "f7c1d9e4a230"  # user_preferences.money_rules
 
 
 def _migration_sql(*, raw: bool = False, migrations: tuple[Path, ...] = MIGRATIONS) -> list[str]:
@@ -1026,7 +1027,8 @@ def test_migration_is_the_single_head_after_recommendation_outcomes() -> None:
     assert scripts.get_revision(CONTRACT_QUOTES_REVISION).down_revision == NEWS_ORIGIN_REVISION
     assert scripts.get_revision(RATING_SOURCE_REVISION).down_revision == CONTRACT_QUOTES_REVISION
     assert scripts.get_revision(VOLUME_SHARE_REVISION).down_revision == RATING_SOURCE_REVISION
-    assert scripts.get_heads() == [VOLUME_SHARE_REVISION]
+    assert scripts.get_revision(MONEY_RULES_REVISION).down_revision == VOLUME_SHARE_REVISION
+    assert scripts.get_heads() == [MONEY_RULES_REVISION]
 
 
 def test_session_tickers_lists_every_name_with_rows_or_events_in_the_session(radar_store):

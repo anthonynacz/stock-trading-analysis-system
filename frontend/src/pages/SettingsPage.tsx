@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useEntitlements, fmtCount } from '../contexts/EntitlementsContext';
 import {
@@ -7,6 +8,7 @@ import {
   type UserPreferences,
 } from '../hooks/usePreferences';
 import { LockedBadge } from '../components/ui/LockedBadge';
+import MoneyRulesPane from '../components/desk/MoneyRulesPane';
 import { LoadingRow, ErrorBox } from '../components/ui/feedback';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 
@@ -27,11 +29,12 @@ function tierMeetsMin(currentTier: string | undefined, minTier: string | undefin
 }
 
 // ── Section types ──────────────────────────────────────────────────────────
-type SectionKey = 'profile' | 'risk' | 'signals' | 'industries' | 'alerts' | 'universe' | 'digest';
+type SectionKey = 'profile' | 'money' | 'risk' | 'signals' | 'industries' | 'alerts' | 'universe' | 'digest';
 
 const SECTIONS: { key: SectionKey; label: string; description: string }[] = [
   { key: 'profile',    label: 'Profile',          description: 'Account, tier, retention.' },
-  { key: 'risk',       label: 'Risk Profile',     description: 'Strike recommender + signal lean.' },
+  { key: 'money',      label: 'Money rules',      description: 'Account size, limits per trade, broker fees.' },
+  { key: 'risk',       label: 'Risk Profile',     description: 'Strike finder defaults.' },
   { key: 'signals',    label: 'Signal Weights',   description: 'Boost or mute signal categories.' },
   { key: 'industries', label: 'Industry Weights', description: 'Sector boost / mute.' },
   { key: 'alerts',     label: 'Alerts',           description: 'Email triggers and thresholds.' },
@@ -162,7 +165,7 @@ function RiskProfilePane({
     <div>
       <PaneHeader
         title="Risk Profile"
-        description="Drives the strike recommender's preferred delta range and DTE window."
+        description="Drives the strike finder's preferred delta range and DTE window."
       />
       <div className="space-y-2">
         {catalog.risk_profiles.map((rp) => {
@@ -591,7 +594,7 @@ function DigestPane({
       <div className="mt-3 space-y-1.5">
         <div className="text-[11px] uppercase tracking-wider text-text-secondary mb-1">Sections to include</div>
         {[
-          { key: 'include_top_picks',        label: 'Top picks (highest conviction)' },
+          { key: 'include_top_picks',        label: 'Strongest signals (highest scores)' },
           { key: 'include_position_health',  label: 'Open-position health (P&L + signal flips)' },
           { key: 'include_catalysts_3d',     label: 'Catalysts in next 3 days' },
           { key: 'include_industry_summary', label: 'Industry summary blurbs' },
@@ -614,7 +617,10 @@ function DigestPane({
 // ── Main page ──────────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
-  const [active, setActive] = useState<SectionKey>('profile');
+  const [params] = useSearchParams();
+  const [active, setActive] = useState<SectionKey>(
+    () => SECTIONS.find((s) => s.key === params.get('pane'))?.key ?? 'profile',
+  );
   const p = usePreferences();
   const { catalog, draft, dirty, loading, saving, error, save, reset, setDraft, patchAlerts, patchDigest, patchSignalWeight, patchIndustryWeight } = p;
 
@@ -625,7 +631,7 @@ export default function SettingsPage() {
       <div className="max-w-6xl mx-auto px-3 py-4 sm:px-4 sm:py-6">
         <h1 className="text-2xl font-bold mb-1">Settings</h1>
         <p className="text-sm text-text-secondary mb-5">
-          Personalization. Save once — applies to your dashboard, recommendations, alerts, and the
+          Personalization. Save once — applies to your home page, signals, alerts, and the
           daily pipeline.
         </p>
 
@@ -658,6 +664,9 @@ export default function SettingsPage() {
               title={activeMeta.description}
             >
               {active === 'profile' && <ProfilePane />}
+              {active === 'money' && (
+                <MoneyRulesPane rules={draft.money_rules} onChange={(r) => setDraft('money_rules', r)} />
+              )}
               {active === 'risk' && (
                 <RiskProfilePane draft={draft} setDraft={setDraft} catalog={catalog} />
               )}

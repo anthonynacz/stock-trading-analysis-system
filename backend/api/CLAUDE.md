@@ -51,14 +51,17 @@ GET  /api/universe/candidates          # List pending discovery candidates
 POST /api/universe/candidates/{id}/approve  # Approve candidate into sector { sector }
 POST /api/universe/candidates/{id}/dismiss  # Dismiss candidate
 POST /api/universe/discover            # Trigger discovery (the only way it runs; not scheduled)
-POST /api/positions                    # Create position { ticker, position_type, quantity, entry_price, recommendation_id?, ... } (rec link validated quietly; bogus id → unlinked)
+POST /api/positions                    # Create position { ticker, position_type, quantity, entry_price, recommendation_id?, opened_on?, ... } (opened_on = the New York day of a trade recorded later; rec link validated quietly; bogus id → unlinked)
 GET  /api/positions                    # List positions; ?status=OPEN/CLOSED, ?ticker=
 GET  /api/positions/{id}               # Single position with P&L + recommendation
 PUT  /api/positions/{id}               # Update mutable fields (stop_loss, target, notes, current_price)
-POST /api/positions/{id}/close         # Close position { close_price, notes? }
+POST /api/positions/{id}/close         # Close position { close_price, notes?, closed_on? } (400 for a future day or one before the opening)
 DELETE /api/positions/{id}             # Hard delete position
 POST /api/positions/{id}/refresh-price # Refresh one price: stock via yfinance, option at the contract's MarketData mid (services/pnl.py)
 POST /api/positions/refresh-all        # Refresh every OPEN position the same way. Position rows carry price_source (marketdata|yahoo|manual), price_basis (mid|last), price_as_of
+GET  /api/scoreboard                   # Recorded trades after fees vs the same money in SPY; option money and limits (api/desk_routes.py)
+GET  /api/trade-check/contracts/{ticker} # Expiries and strikes with bid / ask for the trade check form
+POST /api/trade-check                  # { ticker, side, strike, expiry, contracts } → verdict stop|warn|ok, checks, numbers
 GET  /api/scanner/universe             # List scanner universe (active tickers, grouped by theme)
 POST /api/scanner/universe             # Add ticker { ticker, theme? }
 DELETE /api/scanner/universe/{ticker}  # Soft-remove ticker

@@ -5,7 +5,7 @@
 //     ATM spread <= 15% cut that to about -$44, <= 10% to about break-even; thin chains lost ~$270;
 //   - IV crush, rich IV and earnings mattered little for same-day trades, a lot for anything held overnight;
 //   - momentum that is fading (cooling, near an exit rule) is a worse entry than one still racing.
-// A checklist, not advice: even "Favorable" setups only roughly broke even after costs in the backtest.
+// A checklist, not advice: even setups without red flags ("favorable" here, "No red flags" on screen) only roughly broke even after costs in the backtest.
 
 import type { RadarDirection, RadarMemberState, RadarOptionMetrics } from '../../types';
 import { etParts } from './clock';
@@ -137,7 +137,7 @@ export function verdictFor(o: RadarOptionMetrics | undefined, ctx: VerdictContex
 }
 
 export const VERDICT_TEXT: Record<Verdict, string> = {
-  favorable: 'Favorable',
+  favorable: 'No red flags',
   caution: 'Caution',
   avoid: 'Avoid',
   unknown: 'Not rated',
@@ -146,4 +146,4 @@ export const VERDICT_TEXT: Record<Verdict, string> = {
 export const VERDICT_HINT =
   'A checklist for short option trades (calls when racing up, puts when racing down): spread and liquidity, IV and earnings, ' +
   'time decay, and whether the move is still going. Not advice. In backtests every radar entry lost about $170 per contract ' +
-  'after the bid-ask spread on average; "Favorable" setups roughly broke even.';
+  'after the bid-ask spread on average; setups without red flags roughly broke even.';

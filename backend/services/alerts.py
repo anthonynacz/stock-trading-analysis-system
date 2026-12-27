@@ -69,6 +69,7 @@ from services.preferences import (
     apply_signal_weights,
     get_signal_group_weights,
 )
+from utils.labels import action_label
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,7 @@ def _format_alert(alert_type: str, ticker: str | None, payload: dict[str, Any]) 
     """Human-readable one-liner for outbound delivery (Discord)."""
     t = ticker or "?"
     if alert_type == "rec_change":
-        return f"📊 **{t}** recommendation changed: {payload.get('prev')} → {payload.get('now')}"
+        return f"📊 **{t}** signal summary: {action_label(payload.get('prev'))} → {action_label(payload.get('now'))}"
     if alert_type == "conviction_breach":
         return (f"🚨 **{t}** conviction {payload.get('conviction'):+} "
                 f"crossed your threshold ({payload.get('threshold')})")
@@ -108,7 +109,7 @@ def _format_alert(alert_type: str, ticker: str | None, payload: dict[str, Any]) 
                f"{payload.get('source') or ''}): {payload.get('headline')}")
         rec = payload.get("rec_change")
         if rec:
-            msg += (f"\n↪ Rec revised: {rec.get('prior_action')} → **{rec.get('action')}** "
+            msg += (f"\n↪ Signals: {action_label(rec.get('prior_action'))} → **{action_label(rec.get('action'))}** "
                     f"(conv {rec.get('prior_conviction'):+.0f} → {rec.get('conviction'):+.0f})")
         link = payload.get("link")
         if link:
@@ -564,7 +565,7 @@ async def dispatch_breaking_news(
             if t.ticker in revised:
                 payload["rec_change"] = revised[t.ticker]
             if settings.PUBLIC_APP_URL:
-                payload["link"] = f"{settings.PUBLIC_APP_URL.rstrip('/')}/?ticker={t.ticker}"
+                payload["link"] = f"{settings.PUBLIC_APP_URL.rstrip('/')}/signals?ticker={t.ticker}"
             key = f"news_spike:{t.ticker}:{t.news_id}"
             try:
                 if await _dispatch_alert(session, user, cfg, "news_spike", t.ticker, key, payload):

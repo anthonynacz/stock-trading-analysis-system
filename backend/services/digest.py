@@ -50,6 +50,7 @@ from services.preferences import (
     apply_signal_weights,
     get_signal_group_weights,
 )
+from utils.labels import action_label
 
 logger = logging.getLogger(__name__)
 
@@ -238,10 +239,10 @@ def _format_digest(payload: dict[str, Any]) -> str:
 
     picks = sections.get("top_picks")
     if picks:
-        lines.append("\n**Top picks**")
+        lines.append("\n**Strongest signals** (a summary, not a forecast)")
         for p in picks:
             lines.append(
-                f"• **{p['ticker']}** {p['action']} ({p['conviction']:+}) — {p['rationale']}"
+                f"• **{p['ticker']}** {action_label(p['action'])} ({p['conviction']:+}) — {p['rationale']}"
             )
 
     health = sections.get("position_health")
@@ -260,9 +261,9 @@ def _format_digest(payload: dict[str, Any]) -> str:
     ind = sections.get("industry_summary")
     if ind:
         lines.append(
-            f"\n**Sectors**: {ind['buy_count']} buy / {ind['hold_count']} hold / "
-            f"{ind['sell_count']} sell — top: {ind['top_industry']} "
-            f"{ind['top_industry_action']} ({ind['top_industry_conviction']:+})"
+            f"\n**Sectors**: {ind['buy_count']} positive / {ind['hold_count']} mixed / "
+            f"{ind['sell_count']} negative — top: {ind['top_industry']} "
+            f"{action_label(ind['top_industry_action'])} ({ind['top_industry_conviction']:+})"
         )
 
     return "\n".join(lines)

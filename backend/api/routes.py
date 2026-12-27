@@ -59,6 +59,7 @@ from db.news_sets import legacy_news
 from services.earnings_calendar import next_earnings, report_before_expiry
 from services.exit_watch import Limits, best_price, exit_level, is_open_option, limits as exit_limits, price_paid
 from utils.data_sources import DataSourceClient
+from utils.labels import action_label
 from utils.schemas import (
     AnalystInsiderResponse,
     CandidateApproveRequest,
@@ -2761,7 +2762,7 @@ def _compute_position_health(
                 "code": "SIGNAL_CONFLICT",
                 "severity": "warn",
                 "message": (
-                    f"You hold a CALL but Vela now rates this {rec_action.replace('_', ' ')}."
+                    f"You hold a call and the signals are now {action_label(rec_action).lower()}."
                 ),
             })
         elif pos.position_type == "PUT" and bullish_rec:
@@ -2769,7 +2770,7 @@ def _compute_position_health(
                 "code": "SIGNAL_CONFLICT",
                 "severity": "warn",
                 "message": (
-                    f"You hold a PUT but Vela now rates this {rec_action.replace('_', ' ')}."
+                    f"You hold a put and the signals are now {action_label(rec_action).lower()}."
                 ),
             })
         elif pos.position_type == "STOCK" and bearish_rec:
@@ -2777,7 +2778,7 @@ def _compute_position_health(
                 "code": "SIGNAL_CONFLICT",
                 "severity": "warn",
                 "message": (
-                    f"You hold STOCK but Vela now rates this {rec_action.replace('_', ' ')}."
+                    f"You hold the stock and the signals are now {action_label(rec_action).lower()}."
                 ),
             })
 
@@ -2916,6 +2917,22 @@ async def _get_watchlist_context(
     return watchlist_tickers, rec_map
 
 
+def _trade_time(day: date | None, what: str, not_before: datetime | None = None) -> datetime:
+    """When a trade happened: now, or noon New York time of an earlier day the owner names."""
+    from radar.calendar_nyse import ET
+    from services.scoreboard import et_date
+
+    now = datetime.now(timezone.utc)
+    if day is None or day == et_date(now):
+        return now
+    if day > et_date(now):
+        raise HTTPException(status_code=400, detail=f"The {what} date is in the future")
+    if not_before is not None and day < et_date(not_before):
+        raise HTTPException(status_code=400, detail=f"The {what} date is before the trade was opened")
+    at = datetime(day.year, day.month, day.day, 12, tzinfo=ET)
+    return max(at, not_before) if not_before is not None else at
+
+
 async def _owned_position(db: AsyncSession, id_: int, user: User) -> Position:
     """Load a position iff it's owned by the current user. 404 otherwise.
 
@@ -2945,6 +2962,8 @@ async def create_position(
         raise HTTPException(status_code=400, detail="Ticker is required")
     if body.position_type not in ("CALL", "PUT", "STOCK"):
         raise HTTPException(status_code=400, detail="position_type must be CALL, PUT, or STOCK")
+
+    opened_at = _trade_time(body.opened_on, "opening")
 
     # Fetch company name + current stock price
     client = DataSourceClient()
@@ -2984,6 +3003,7 @@ async def create_position(
         stop_loss=body.stop_loss,
         target_price=body.target_price,
         status="OPEN",
+        opened_at=opened_at,
         notes=body.notes,
         recommendation_id=rec_id,
     )
@@ -3134,8 +3154,8 @@ async def close_position(
     if pos.status != "OPEN":
         raise HTTPException(status_code=409, detail="Position is already closed")
 
+    pos.closed_at = _trade_time(body.closed_on, "closing", pos.opened_at)
     pos.status = "CLOSED"
-    pos.closed_at = datetime.utcnow()
     pos.close_price = body.close_price
     if body.notes:
         pos.notes = (pos.notes or "") + ("\n" if pos.notes else "") + body.notes

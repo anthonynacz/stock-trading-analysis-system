@@ -264,6 +264,8 @@ class UserPreferences(Base):
     alerts_config: Mapped[Optional[dict]] = mapped_column(JSON)
     # AM digest: enabled, send_time_utc, included sections
     digest_config: Mapped[Optional[dict]] = mapped_column(JSON)
+    # the owner's own limits (services/scoreboard.DEFAULT_RULES); added by f7c1d9e4a230
+    money_rules: Mapped[Optional[dict]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

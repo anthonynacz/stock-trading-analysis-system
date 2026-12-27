@@ -114,8 +114,8 @@ export function buildDemotionTooltip(
 ): string | undefined {
   if (!demotion?.isDemoted) return undefined;
   return (
-    `Score ${Number(conviction ?? 0).toFixed(0)}: natural band ${getActionLabel(demotion.naturalAction)}. ` +
-    `Demoted to ${getActionLabel(demotion.finalAction)}` +
+    `Score ${Number(conviction ?? 0).toFixed(0)}: on its own ${getActionLabel(demotion.naturalAction)}. ` +
+    `Lowered to ${getActionLabel(demotion.finalAction)}` +
     (demotion.gateName ? ` by ${demotion.gateName}.` : '.') +
     (demotion.gateDetail ? ` ${demotion.gateDetail}` : '')
   );

@@ -3,7 +3,7 @@ import { DocTable, SectionHeading, StatTile, WATCHLIST_LIMITS } from './shared';
 const WEIGHTS = [
   { factor: 'Catalyst Proximity', weight: '25%', desc: 'Days to next earnings: 100 pts within 7d, 70 within 14d, 30 within 30d' },
   { factor: 'Analyst Momentum', weight: '20%', desc: 'Recent rating upgrades/downgrades and PT changes' },
-  { factor: 'Recommendation Conviction', weight: '15%', desc: 'Feedback loop: SELL/STRONG_SELL recs deprioritize the stock' },
+  { factor: 'Recommendation Conviction', weight: '15%', desc: 'Feedback loop: negative labels move the stock down' },
   { factor: 'Sector Momentum', weight: '15%', desc: 'Relative strength of the stock\'s sector' },
   { factor: 'Options Liquidity', weight: '10%', desc: 'Daily options volume and open interest' },
   { factor: 'Volatility Profile', weight: '5%', desc: 'Beta: 1.5+ scores 100, 1.0 scores 50, 0.5 or less scores 0' },
@@ -98,7 +98,7 @@ export default function WatchlistTab() {
           label="Toxic Removal"
           value={WATCHLIST_LIMITS.dropToxic ? `${WATCHLIST_LIMITS.toxicDays} days` : 'Off'}
           valueClass={WATCHLIST_LIMITS.dropToxic ? 'text-red-400' : 'text-text-secondary'}
-          sub={`When on: ${WATCHLIST_LIMITS.toxicDays} consecutive SELL/STRONG_SELL recs remove a name (after the minimum stay). Off by default: bearish names are put candidates`}
+          sub={`When on: ${WATCHLIST_LIMITS.toxicDays} consecutive negative labels remove a name (after the minimum stay). Off by default: bearish names are put candidates`}
         />
       </div>
 

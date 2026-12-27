@@ -1,5 +1,8 @@
+import { Link } from 'react-router-dom';
 import type { SuggestedOption } from '../types';
 import { fmtNum, fmtPrice, fmtStrike } from '../utils/format';
+import { ContractNote } from './ui/ContractNote';
+import { checkHref } from './desk/deskApi';
 
 const ET_TIME = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -38,9 +41,10 @@ function QuoteLine({ opt }: { opt: SuggestedOption }) {
 }
 
 /** One contract per entry: type · strike · expiry · price, then the quote behind it and an earnings warning. */
-export function SuggestedOptionsList({ options }: { options: SuggestedOption[] }) {
+export function SuggestedOptionsList({ options, ticker }: { options: SuggestedOption[]; ticker: string }) {
   return (
     <div className="space-y-2">
+      <ContractNote />
       {options.map((opt, i) => (
         <div key={opt.id || i} className="text-xs space-y-0.5">
           <div className="flex items-center gap-2">
@@ -58,6 +62,14 @@ export function SuggestedOptionsList({ options }: { options: SuggestedOption[] }
             <p className="text-[11px] text-amber-400">
               Earnings {fmtDay(opt.earnings_date)}, before this option expires. Prices often drop right after a report.
             </p>
+          )}
+          {opt.contract_type && opt.strike != null && opt.expiry && (
+            <Link
+              to={checkHref({ ticker, side: opt.contract_type as 'CALL' | 'PUT', strike: opt.strike, expiry: opt.expiry })}
+              className="inline-block text-[11px] text-accent-300 hover:text-accent-200 underline underline-offset-2"
+            >
+              Check cost and size
+            </Link>
           )}
         </div>
       ))}

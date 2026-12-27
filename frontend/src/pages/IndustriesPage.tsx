@@ -8,7 +8,7 @@ import type {
   IndustryTopComponent,
 } from '../types';
 import { getIndustries, getIndustryDetail } from '../utils/api';
-import { ACTION_COLORS, PALETTE } from '../utils/theme';
+import { ACTION_COLORS, PALETTE, getActionLabel } from '../utils/theme';
 import { fmtMarketCap, fmtPrice, fmtSigned } from '../utils/format';
 import IndustryCard from '../components/IndustryCard';
 import { ActionBadge } from '../components/ui/badges';
@@ -416,10 +416,10 @@ function DetailPanel({ detail, loading }: { detail: IndustryDetail | null; loadi
       {/* Members */}
       <div>
         <div className="text-[10px] text-text-secondary uppercase mb-1">
-          Member recommendations ({detail.members.length})
+          Signals per member ({detail.members.length})
         </div>
         {detail.members.length === 0 ? (
-          <p className="text-xs text-text-secondary italic">No member recommendations today.</p>
+          <p className="text-xs text-text-secondary italic">No member signals today.</p>
         ) : (
           <div className="flex flex-wrap gap-1">
             {detail.members.map((m) => {
@@ -429,7 +429,7 @@ function DetailPanel({ detail, loading }: { detail: IndustryDetail | null; loadi
                   key={m.id}
                   className="text-[10px] font-mono px-1.5 py-0.5 rounded"
                   style={{ color: tc, background: `${tc}1a` }}
-                  title={`${m.ticker}: ${m.action} (${Number(m.conviction_score).toFixed(0)})`}
+                  title={`${m.ticker}: ${getActionLabel(m.action)} (${Number(m.conviction_score).toFixed(0)})`}
                 >
                   {m.ticker} {fmtSigned(Number(m.conviction_score))}
                 </span>
@@ -543,7 +543,7 @@ export default function IndustriesPage() {
         <div>
           <h1 className="text-2xl font-bold mb-1">Industries</h1>
           <p className="text-sm text-text-secondary">
-            Sector-level BUY/SELL recommendations. Each card is one industry,
+            Signals added up per sector. Each card is one industry,
             scored on its own signal stack — breadth, cap-weighted conviction,
             sector ETF technicals, aggregated news sentiment, geopolitical
             impact, and catalyst density.
@@ -556,7 +556,7 @@ export default function IndustriesPage() {
               {(['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'] as const).map((a) => (
                 <span key={a}>
                   <span className="font-semibold" style={{ color: ACTION_COLORS[a] }}>
-                    {a.replace('_', ' ')}
+                    {getActionLabel(a)}
                   </span>
                   : {counts[a] ?? 0}
                 </span>
@@ -574,7 +574,7 @@ export default function IndustriesPage() {
               <ErrorBox message={error} />
             ) : industries.length === 0 ? (
               <EmptyCard>
-                No industry recommendations yet. Run the pipeline (Dashboard → Refresh)
+                No industry readings yet. Run the pipeline (Signals → Refresh)
                 and the <span className="text-text-primary">industries</span> phase will populate this view.
               </EmptyCard>
             ) : (

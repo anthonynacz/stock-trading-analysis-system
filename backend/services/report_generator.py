@@ -43,6 +43,7 @@ from db.models import (
     WatchlistDailySnapshot,
 )
 from db.news_sets import legacy_news
+from utils.labels import action_label as label_of
 
 logger = logging.getLogger(__name__)
 
@@ -291,7 +292,7 @@ def _build_summary(data: dict, report_date: date, styles: dict) -> list:
     # Summary metrics as a table
     metrics = [
         ("Watchlist", f"{len(watchlist)} stocks"),
-        ("Buy / Hold / Sell", f"{buy_side} / {hold_side} / {sell_side}"),
+        ("Positive / Mixed / Negative", f"{buy_side} / {hold_side} / {sell_side}"),
         ("Avg Conviction", f"{avg_conv:.1f}"),
         ("News Articles", str(len(news))),
         ("Catalysts (14d)", str(len(catalysts))),
@@ -299,8 +300,8 @@ def _build_summary(data: dict, report_date: date, styles: dict) -> list:
     if top_pick:
         cn = data["company_names"].get(top_pick.ticker, top_pick.ticker)
         metrics.insert(3, (
-            "Top Pick",
-            f"{top_pick.ticker} — {top_pick.action.replace('_', ' ')} ({_pct(top_pick.conviction_score)})",
+            "Highest score",
+            f"{top_pick.ticker} — {label_of(top_pick.action)} ({_pct(top_pick.conviction_score)})",
         ))
 
     metric_data = [[
@@ -329,15 +330,15 @@ def _build_rec_summary_table(data: dict, styles: dict) -> list:
     recs = data["recommendations"]
     if not recs:
         return [
-            Paragraph("Recommendation Summary", styles["h2"]),
-            Paragraph("No recommendations for this date.", styles["body"]),
+            Paragraph("Signal summary", styles["h2"]),
+            Paragraph("No signals for this date.", styles["body"]),
         ]
 
-    elements = [Paragraph("Recommendation Summary", styles["h2"])]
+    elements = [Paragraph("Signal summary", styles["h2"])]
 
     header = [
         Paragraph("<b>Ticker</b>", styles["cell_center_white"]),
-        Paragraph("<b>Action</b>", styles["cell_center_white"]),
+        Paragraph("<b>Signals lean</b>", styles["cell_center_white"]),
         Paragraph("<b>Conviction</b>", styles["cell_center_white"]),
         Paragraph("<b>Signals</b>", styles["cell_center_white"]),
         Paragraph("<b>Price</b>", styles["cell_center_white"]),
@@ -347,7 +348,7 @@ def _build_rec_summary_table(data: dict, styles: dict) -> list:
 
     rows = [header]
     for r in recs:
-        action_label = r.action.replace("_", " ")
+        action_label = label_of(r.action)
         rows.append([
             Paragraph(f"<b>{r.ticker}</b>", styles["cell_center"]),
             Paragraph(action_label, styles["cell_center"]),
@@ -397,11 +398,11 @@ def _build_rec_details(data: dict, styles: dict) -> list:
     if not recs:
         return []
 
-    elements = [Paragraph("Detailed Recommendations", styles["h2"])]
+    elements = [Paragraph("Signals per stock", styles["h2"])]
 
     for rec in recs:
         cn = data["company_names"].get(rec.ticker, "")
-        action_label = rec.action.replace("_", " ")
+        action_label = label_of(rec.action)
         action_color = ACTION_COLORS.get(rec.action, colors.gray)
 
         # Ticker header with colored bar

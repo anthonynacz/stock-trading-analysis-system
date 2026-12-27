@@ -190,7 +190,7 @@ def test_radar_entry_alert_key_is_catalogued_validated_and_off_by_default():
 def test_serialize_backfills_radar_entry_for_rows_saved_before_the_key_existed():
     pref = SimpleNamespace(risk_profile="moderate", signal_group_weights={}, industry_weights={},
                            custom_universe=[], alerts_config={"news_spike": True}, digest_config={},
-                           updated_at=None)
+                           money_rules=None, updated_at=None)
     cfg = preferences.serialize_preferences(pref)["alerts_config"]
     assert cfg["radar_entry"] is False and cfg["news_spike"] is True
 

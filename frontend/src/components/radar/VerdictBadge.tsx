@@ -14,7 +14,7 @@ const ICON: Record<Verdict, string> = { favorable: '✓', caution: '!', avoid: '
 const DOT: Record<string, string> = { avoid: 'text-red-300', caution: 'text-amber-300', good: 'text-emerald-300' };
 
 /**
- * "Enter with options?" verdict: a coloured pill (Favorable / Caution / Avoid) and the main reason in one
+ * "Enter with options?" verdict: a coloured pill (No red flags / Caution / Avoid) and the main reason in one
  * sentence. `full` adds the cost line and every point (expanded member details).
  */
 export default function VerdictBadge({
@@ -79,7 +79,7 @@ export default function VerdictBadge({
             </div>
           ))}
           {showCosts && <div className="text-text-secondary">{v.costs}</div>}
-          {full && <div className="text-text-secondary/70 italic">Checklist, not advice: even favorable setups only roughly broke even after costs in backtests.</div>}
+          {full && <div className="text-text-secondary/70 italic">Checklist, not advice: even setups without red flags only roughly broke even after costs in backtests.</div>}
         </div>
       )}
     </div>

@@ -104,8 +104,22 @@ export const SENTIMENT_CLASS = (score: number, threshold = 0.3): string => {
   return 'text-text-secondary';
 };
 
+/** The stored entry_strategy as the Signals page names it. */
+export function entryLabel(entry: string): string {
+  return { PRE_POSITION: 'Pre-position', REACTIVE: 'Reactive', PULLBACK: 'Pullback', WAIT: 'Wait', HOLD: 'Hold' }[entry] ?? entry;
+}
+
+/** What each stored action is called on screen: a summary of the signals, not an order (backend/utils/labels.py). */
+export const ACTION_LABELS: Record<string, string> = {
+  STRONG_BUY: 'Strongly positive',
+  BUY: 'Positive',
+  HOLD: 'Mixed',
+  SELL: 'Negative',
+  STRONG_SELL: 'Strongly negative',
+};
+
 export function getActionLabel(action: string): string {
-  return action.replace('_', ' ');
+  return ACTION_LABELS[action] ?? action.replace(/_/g, ' ');
 }
 
 export const SECTOR_SHORT_LABELS: Record<string, string> = {

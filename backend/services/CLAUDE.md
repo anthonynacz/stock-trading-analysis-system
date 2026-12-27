@@ -328,6 +328,14 @@ Every 5 minutes of the session (first check 5 minutes after the open) open calls
 - **Blind spots:** no price from either source = no price alert; positions not recorded in the app are not followed; without a Discord webhook the alert only reaches the log.
 - The Schedule page lists only its next run.
 
+## Scoreboard, trade check and labels (the honest home page)
+
+No tested idea has passed (§ Outcome Scoring), so the app suggests no trade: it keeps the owner's score and checks the trade they chose. `api/desk_routes.py` loads the data; the two services are pure and their rules sit in the module docstrings.
+- **`scoreboard.py`**: closed trades after fees against the same money in SPY (dividends included, `quant_daily_bars`) over the same days. Options and stocks apart, open trades apart, options without a premium left out and counted. No verdict below 30 closed trades, then only when the 95% range excludes zero.
+- **`trade_check.py`**: cost, worst loss, gap, exit alert, break-even and the owner's money rules (`user_preferences.money_rules`; starting limits are proposals, not measured). It must never say a trade is good. Quotes go through the MarketData budget as consumer `trade_check`.
+- **`utils/labels.py`**: stored actions stay `STRONG_BUY` ... `STRONG_SELL`; every screen, alert, digest and PDF shows "Strongly positive" ... "Strongly negative". Mirrored in `frontend/src/utils/theme.ts`.
+- When an idea is tested, add its result to `frontend/src/data/evidence.ts` (home page count, Knowledge › Test results).
+
 ## Delivery (alerts + AM digest)
 
 `services/delivery.py` holds outbound delivery. **Discord webhook is the only real channel**: both the alerts worker (`alerts.py::_dispatch_alert`) and the AM digest (`digest.py::_dispatch`) send to the user's webhook when `alerts_config.channel == "discord"` AND `alerts_config.discord_webhook_url` is set (configured in Settings → Alerts). Otherwise both fall back to the structured-log email stub (no SMTP wired). `send_discord()` chunks to Discord's 2000-char limit and never raises — a failed send writes the `alert_log` row with `delivered=False, delivery_channel="discord"` so misconfigured webhooks are auditable; a failed digest send falls back to the log stub.

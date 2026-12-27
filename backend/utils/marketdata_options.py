@@ -43,7 +43,8 @@ logger = logging.getLogger(__name__)
 SCHEMA = 1
 BUDGET_KEY = "backend"
 YAHOO_COLS = ("strike", "bid", "ask", "lastPrice", "volume", "openInterest", "impliedVolatility")
-CONSUMERS = ("options_lab", "strikes", "watchlist_strikes", "research", "positions", "pnl_snapshot")
+CONSUMERS = ("options_lab", "strikes", "watchlist_strikes", "research", "positions", "pnl_snapshot",
+             "trade_check")
 
 
 # ---------------------------------------------------------------- pure helpers
