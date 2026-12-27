@@ -279,6 +279,11 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   FMP's past calendar, so vanished companies are in. Rules, six groups and pass marks were fixed in the docstring before any
   result: do not tune them. Entries from 2026-01-01 are sealed: counted, never measured, kept for one clean second look at a
   rule that passes. Files in `/backups/radar/earnings-drift`.
+  **Result 2026-12-27** (1,500 names of 2,655, 349 no longer trading; 12,558 events, February 2018 to December 2025): **no group
+  passed, no option test**. 20 sessions, over the other reporters, in the surprise's direction: beat -0.08% [-0.65, +0.48], miss
+  +0.42% [-0.29, +1.22], up +0.27% [-0.23, +0.78], down +0.21% [-0.29, +0.75], miss and down -0.27% [-0.97, +0.38]: NOT SHOWN;
+  beat and up -0.17% [-0.88, +0.57]: NOT ENOUGH DATA (59 months, 60 needed). Only "miss" could still reach the 1% options need. About
+  names trading $50M+ a day only (11,137 smaller events left out). The sealed year was not opened.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
