@@ -3,7 +3,7 @@ import { QuoteSource } from './ui/QuoteSource';
 import { useNavigate } from 'react-router-dom';
 import type { ResearchResult } from '../types';
 import { useTickerTrends } from '../hooks/useEdgeFlow';
-import { IMPACT_CLASSES, SENTIMENT_CLASS, shortSectorLabel } from '../utils/theme';
+import { IMPACT_CLASSES, SENTIMENT_CLASS, entryLabel, shortSectorLabel } from '../utils/theme';
 import { buildDemotionTooltip, detectDemotion } from '../utils/recommendation';
 import { fmtPrice, fmtSigned } from '../utils/format';
 import { ActionBadge, DemotionChip } from './ui/badges';
@@ -345,7 +345,7 @@ export default function ResearchDetail({ result, onClose, onReanalyze, analyzing
         {result.entry_strategy && result.entry_strategy !== 'HOLD' && (
           <div className="space-y-1">
             <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">Entry</h4>
-            <p className="text-xs text-text-primary">{result.entry_strategy}</p>
+            <p className="text-xs text-text-primary">{entryLabel(result.entry_strategy)}</p>
           </div>
         )}
         {result.exit_rules && (
@@ -362,10 +362,10 @@ export default function ResearchDetail({ result, onClose, onReanalyze, analyzing
         {result.suggested_options && result.suggested_options.length > 0 && (
           <div className="space-y-1.5">
             <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
-              Suggested Options
+              Example contract
               <span className="normal-case tracking-normal font-normal"><QuoteSource tag={result.quote_source} /></span>
             </h4>
-            <SuggestedOptionsList options={result.suggested_options} />
+            <SuggestedOptionsList options={result.suggested_options} ticker={result.ticker} />
           </div>
         )}
 

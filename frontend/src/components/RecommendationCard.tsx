@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Recommendation } from '../types';
-import { ACTION_COLORS, getActionLabel, shortSectorLabel } from '../utils/theme';
+import { ACTION_COLORS, entryLabel, getActionLabel, shortSectorLabel } from '../utils/theme';
 import { buildDemotionTooltip, detectDemotion } from '../utils/recommendation';
 import { fmtPrice, fmtSigned, formatRelativeTime } from '../utils/format';
 import { ActionBadge, DemotionChip, RiskBadge } from './ui/badges';
@@ -36,7 +36,7 @@ export function RevisionBadge({ rec }: { rec: Recommendation }) {
   return (
     <span
       className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-accent-900/50 text-accent-300 border border-accent-500/40 inline-flex items-center gap-1 cursor-help"
-      aria-label="Revised recommendation"
+      aria-label="Revised signals"
       title={tooltip.join(' · ')}
     >
       <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
@@ -109,7 +109,7 @@ function RecommendationCard({ recommendation: rec, selectable, selected, onToggl
     >
       {/* Collapsed view */}
       <div className="px-3 py-2 space-y-1.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {selectable && (
             <span
               role="checkbox"
@@ -148,15 +148,16 @@ function RecommendationCard({ recommendation: rec, selectable, selected, onToggl
               {fmtPrice(rec.current_price)}
             </span>
           )}
+          <div className="flex items-center gap-2 ml-auto shrink-0">
           {rec.signal_count != null && (
-            <span className="text-[10px] text-text-secondary ml-auto">
+            <span className="text-[10px] text-text-secondary">
               {rec.signal_count} sig{rec.signal_count !== 1 ? 's' : ''}
             </span>
           )}
           <button
             onClick={openOptionsLab}
             title={`Run deep options analysis for ${rec.ticker}`}
-            className={`${rec.signal_count != null ? '' : 'ml-auto'} px-2 py-0.5 rounded text-[10px] font-semibold bg-accent-900/40 text-accent-300 hover:bg-accent-800/60 hover:text-accent-200 transition-colors flex items-center gap-1 shrink-0`}
+            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-accent-900/40 text-accent-300 hover:bg-accent-800/60 hover:text-accent-200 transition-colors flex items-center gap-1 shrink-0"
           >
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
@@ -182,6 +183,7 @@ function RecommendationCard({ recommendation: rec, selectable, selected, onToggl
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
           </svg>
+          </div>
         </div>
         {rec.conviction_score != null && <ConvictionBar score={rec.conviction_score} showValue />}
         {headline && (
@@ -283,7 +285,7 @@ function RecommendationCard({ recommendation: rec, selectable, selected, onToggl
           {/* Entry / Exit */}
           {rec.entry_strategy && rec.entry_strategy !== 'HOLD' && (
             <p className="text-xs text-text-secondary">
-              Entry: <span className="text-text-primary">{rec.entry_strategy}</span>
+              Entry: <span className="text-text-primary">{entryLabel(rec.entry_strategy)}</span>
             </p>
           )}
           {rec.exit_rules && (
@@ -295,8 +297,8 @@ function RecommendationCard({ recommendation: rec, selectable, selected, onToggl
           {/* Options — compact summary; the full detail lives in TickerDetail */}
           {rec.suggested_options.length > 0 && (
             <div>
-              <h4 className="text-[10px] font-semibold text-text-secondary uppercase mb-1">Suggested Options</h4>
-              <SuggestedOptionsList options={rec.suggested_options} />
+              <h4 className="text-[10px] font-semibold text-text-secondary uppercase mb-1">Example contract</h4>
+              <SuggestedOptionsList options={rec.suggested_options} ticker={rec.ticker} />
             </div>
           )}
 

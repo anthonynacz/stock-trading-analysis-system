@@ -1,18 +1,30 @@
+import { Link } from 'react-router-dom';
 import type { StrikeRecommendation } from '../types';
+import { checkHref } from './desk/deskApi';
 import { fmtDelta, fmtInt, fmtNum, fmtPrice, fmtStrike } from '../utils/format';
 import { isHeavyTheta } from '../utils/options';
 
 export function StrikeCard({
   rec,
   type,
+  ticker,
   variant = 'full',
 }: {
   rec: StrikeRecommendation;
   type: 'CALL' | 'PUT';
+  ticker: string;
   variant?: 'full' | 'mini';
 }) {
   const isCall = type === 'CALL';
   const mini = variant === 'mini';
+  const checkLink = (
+    <Link
+      to={checkHref({ ticker, side: type, strike: rec.strike, expiry: rec.expiry })}
+      className="inline-block text-[11px] text-accent-300 hover:text-accent-200 underline underline-offset-2"
+    >
+      Check cost and size
+    </Link>
+  );
   const labelColor = isCall ? 'text-green-400' : 'text-red-400';
   const bgColor = isCall ? 'bg-green-900/10' : 'bg-red-900/10';
   // The mini card sits inside a bordered ticker card, so its own border is softer.
@@ -44,6 +56,7 @@ export function StrikeCard({
         <div className="text-[10px] text-text-secondary mt-1">
           Breakeven {fmtPrice(rec.breakeven)} &middot; OI {fmtInt(rec.open_interest)} &middot; Exp {rec.expiry}
         </div>
+        {checkLink}
       </div>
     );
   }
@@ -93,6 +106,7 @@ export function StrikeCard({
       <p className="text-[11px] text-text-secondary leading-relaxed border-t border-border/40 pt-2 mt-1">
         {rec.explanation}
       </p>
+      {checkLink}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import type { IndustryRecommendation } from '../types';
-import { ACTION_COLORS, PALETTE } from '../utils/theme';
+import { ACTION_COLORS, PALETTE, getActionLabel } from '../utils/theme';
 import { fmtSigned } from '../utils/format';
 import { ActionBadge } from './ui/badges';
 import { ConvictionBar } from './ui/ConvictionBar';
@@ -107,7 +107,7 @@ function IndustryCard({ item, selected, linkTo, onSelect, compact }: Props) {
                     key={t.ticker}
                     className="text-[10px] font-mono px-1.5 py-0.5 rounded"
                     style={{ color: tc, background: `${tc}1a` }}
-                    title={`${t.ticker}: ${t.action} (${fmtSigned(t.conviction)})`}
+                    title={`${t.ticker}: ${getActionLabel(t.action)} (${fmtSigned(t.conviction)})`}
                   >
                     {t.ticker}
                   </span>

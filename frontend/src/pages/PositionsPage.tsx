@@ -19,6 +19,7 @@ import {
   refreshPositionPrice,
   updatePosition,
   analyzeResearch,
+  getApiErrorMessage,
   type PnlHistory,
 } from '../utils/api';
 import {
@@ -43,9 +44,9 @@ function formatDate(iso: string | null): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-/** `+$1,234.56` — sign prefix ahead of the currency symbol (zero renders `+$0.00`). */
+/** `+$1,234.56`, `-$35.00`: sign ahead of the currency symbol (zero renders `+$0.00`). */
 function fmtSignedCurrency(v: number): string {
-  return `${v >= 0 ? '+' : ''}${fmtCurrency(v)}`;
+  return `${v >= 0 ? '+' : '-'}${fmtCurrency(Math.abs(v))}`;
 }
 
 const SEVERITY_RANK: Record<HealthSeverity, number> = { info: 0, warn: 1, critical: 2 };
@@ -222,6 +223,9 @@ function SummaryBar({ positions }: { positions: Position[] }) {
   );
 }
 
+/** Today's date in New York, as a date input writes it: the latest day a trade can have. */
+const etToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+
 /* ── Add Position Form ──────────────────────────────────────────────────── */
 
 interface AddFormProps {
@@ -241,7 +245,9 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
   const [stopLoss, setStopLoss] = useState(initial?.stop_loss?.toString() ?? '');
   const [targetPrice, setTargetPrice] = useState(initial?.target_price?.toString() ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [openedOn, setOpenedOn] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   const isOption = posType === 'CALL' || posType === 'PUT';
 
@@ -249,6 +255,7 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
     e.preventDefault();
     if (!ticker.trim() || !entryPrice) return;
     setSubmitting(true);
+    setFailed(null);
     try {
       const data: PositionCreateRequest = {
         ticker: ticker.trim().toUpperCase(),
@@ -262,6 +269,7 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
       if (stopLoss) data.stop_loss = parseFloat(stopLoss);
       if (targetPrice) data.target_price = parseFloat(targetPrice);
       if (notes.trim()) data.notes = notes.trim();
+      if (openedOn) data.opened_on = openedOn;
       // Carried from the "Open Position" deep-link — links this position to
       // the recommendation that prompted it (outcome attribution). Dropped
       // if the user typed a different ticker than the rec's.
@@ -272,6 +280,8 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
         data.recommendation_id = initial.recommendation_id;
       }
       await onSubmit(data);
+    } catch (err) {
+      setFailed(getApiErrorMessage(err, 'The trade was not saved. Try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -378,7 +388,18 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div>
+          <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">Bought on</label>
+          <input
+            type="date"
+            value={openedOn}
+            max={etToday()}
+            onChange={(e) => setOpenedOn(e.target.value)}
+            title="Leave empty for today"
+            className="w-full px-2 py-1.5 text-xs bg-page border border-border rounded text-text-primary focus:border-accent-500"
+          />
+        </div>
         <div>
           <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">{isOption ? 'Stop Loss (option price)' : 'Stop Loss'}</label>
           <input
@@ -401,7 +422,7 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
             placeholder="Optional"
           />
         </div>
-        <div className="col-span-2 md:col-span-1">
+        <div>
           <label className="block text-[10px] text-text-secondary mb-1 uppercase tracking-wider">Notes</label>
           <input
             type="text"
@@ -413,6 +434,12 @@ function AddPositionForm({ initial, onSubmit, onCancel }: AddFormProps) {
         </div>
       </div>
 
+      {isOption && !premiumPaid && (
+        <p className="text-[11px] text-amber-400">
+          Without the premium you paid, this trade is left out of your scoreboard and its exit alerts start from the first price seen.
+        </p>
+      )}
+      {failed && <ErrorBox message={failed} size="xs" />}
       <div className="flex justify-end">
         <button
           type="submit"
@@ -568,7 +595,7 @@ function PositionDetail({
   onAnalyzeDone,
 }: {
   position: Position;
-  onClose: (id: number, closePrice: number, notes?: string) => Promise<void>;
+  onClose: (id: number, closePrice: number, notes?: string, closedOn?: string) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
   onRefresh: (id: number) => Promise<void>;
   onUpdate: (id: number, data: Record<string, unknown>) => Promise<void>;
@@ -576,6 +603,8 @@ function PositionDetail({
 }) {
   const [closePrice, setClosePrice] = useState('');
   const [closeNotes, setCloseNotes] = useState('');
+  const [closedOn, setClosedOn] = useState('');
+  const [closeError, setCloseError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -588,6 +617,8 @@ function PositionDetail({
     setNotesChanged(false);
     setClosePrice('');
     setCloseNotes('');
+    setClosedOn('');
+    setCloseError(null);
   }, [position.id, position.notes]);
 
   const rec = position.recommendation;
@@ -599,8 +630,11 @@ function PositionDetail({
   const handleClose = async () => {
     if (!closePrice) return;
     setClosing(true);
+    setCloseError(null);
     try {
-      await onClose(position.id, parseFloat(closePrice), closeNotes || undefined);
+      await onClose(position.id, parseFloat(closePrice), closeNotes || undefined, closedOn || undefined);
+    } catch (err) {
+      setCloseError(getApiErrorMessage(err, 'The trade was not closed. Try again.'));
     } finally {
       setClosing(false);
     }
@@ -821,7 +855,7 @@ function PositionDetail({
         {rec && (
           <div className="border-t border-border/40 pt-3">
             <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider mb-2">
-              {BRAND} Recommendation
+              Signals
               <span className="text-[9px] font-normal ml-1 normal-case">({rec.recommendation_date})</span>
             </h4>
             <div className="flex items-center gap-2 mb-2">
@@ -889,7 +923,7 @@ function PositionDetail({
             {analysisError && <p className="text-xs text-red-400 mt-1">{analysisError}</p>}
             <p className="text-[9px] text-text-secondary mt-1">
               {position.is_on_watchlist
-                ? 'No recommendation yet. Run on-demand analysis.'
+                ? 'No signals yet. Run on-demand analysis.'
                 : 'Not on watchlist. Run on-demand analysis via Research pipeline.'}
             </p>
           </div>
@@ -940,6 +974,19 @@ function PositionDetail({
               className="w-full mt-2 px-2 py-1.5 text-xs bg-page border border-border rounded text-text-primary focus:border-accent-500"
               placeholder="Close notes (optional)"
             />
+            <label className="mt-2 flex items-center gap-2 text-[11px] text-text-secondary">
+              Sold on
+              <input
+                type="date"
+                value={closedOn}
+                max={etToday()}
+                onChange={(e) => setClosedOn(e.target.value)}
+                className="px-2 py-1 text-xs bg-page border border-border rounded text-text-primary focus:border-accent-500"
+              />
+              <span>empty = today</span>
+            </label>
+            {isOption && <p className="mt-1.5 text-[11px] text-text-secondary">Expired worthless? Enter 0.</p>}
+            {closeError && <ErrorBox message={closeError} size="xs" className="mt-2" />}
           </div>
         )}
       </div>
@@ -991,7 +1038,7 @@ export default function PositionsPage() {
     };
   }, []);
 
-  // Handle pre-fill from Dashboard "Open Position" link
+  // Handle pre-fill from the "record the trade" links (ticker detail, trade check)
   useEffect(() => {
     if (searchParams.get('open') === 'true') {
       const prefill: Partial<PositionCreateRequest> = {};
@@ -1002,6 +1049,7 @@ export default function PositionsPage() {
       const expiry = searchParams.get('expiry');
       const premium = searchParams.get('premium');
       const recId = searchParams.get('rec');
+      const qty = parseInt(searchParams.get('qty') ?? '', 10);
 
       if (ticker) prefill.ticker = ticker;
       if (recId) prefill.recommendation_id = parseInt(recId, 10);
@@ -1009,6 +1057,7 @@ export default function PositionsPage() {
       if (type && (type === 'CALL' || type === 'PUT' || type === 'STOCK')) prefill.position_type = type;
       if (strike) prefill.strike_price = parseFloat(strike);
       if (expiry) prefill.expiry = expiry;
+      if (qty > 0) prefill.quantity = qty;
       if (premium) prefill.premium_paid = parseFloat(premium);
 
       setInitialForm(Object.keys(prefill).length > 0 ? prefill : undefined);
@@ -1025,8 +1074,8 @@ export default function PositionsPage() {
     refetchRef.current();
   }, []);
 
-  const handleClosePosition = useCallback(async (id: number, price: number, notes?: string) => {
-    await closePosition(id, { close_price: price, notes });
+  const handleClosePosition = useCallback(async (id: number, price: number, notes?: string, closedOn?: string) => {
+    await closePosition(id, { close_price: price, notes, closed_on: closedOn });
     refetchRef.current();
     setSelectedId(null);
   }, []);

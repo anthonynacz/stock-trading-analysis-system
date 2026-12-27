@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '../utils/api';
+import type { MoneyRules } from '../components/desk/deskApi';
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,7 @@ export interface UserPreferences {
   custom_universe: string[];
   alerts_config: AlertsConfig;
   digest_config: DigestConfig;
+  money_rules: MoneyRules;
   updated_at: string | null;
 }
 

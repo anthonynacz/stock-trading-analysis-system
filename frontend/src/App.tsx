@@ -7,10 +7,12 @@ import { OptionsLabProvider } from './contexts/OptionsLabContext';
 import AppNav from './components/AppNav';
 import RequireAuth from './components/RequireAuth';
 import { PageSpinner } from './components/ui/feedback';
-import Dashboard from './pages/Dashboard';
+import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 
-// Landing page (Dashboard) and LoginPage stay eager; everything else is its own chunk.
+// Landing page and LoginPage stay eager; everything else is its own chunk.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const TradeCheckPage = lazy(() => import('./pages/TradeCheckPage'));
 const ResearchPage = lazy(() => import('./pages/ResearchPage'));
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage'));
 const PositionsPage = lazy(() => import('./pages/PositionsPage'));
@@ -47,7 +49,9 @@ function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route element={<ProtectedLayout />}>
-                <Route path="/" element={<Dashboard />} />
+                <Route path="/" element={<HomePage />} />
+                <Route path="/signals" element={<Dashboard />} />
+                <Route path="/check" element={<TradeCheckPage />} />
                 <Route path="/research" element={<ResearchPage />} />
                 <Route path="/options-lab" element={<OptionsLabPage />} />
                 <Route path="/scanner" element={<ScannerPage />} />

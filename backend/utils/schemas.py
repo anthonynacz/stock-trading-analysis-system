@@ -489,6 +489,7 @@ class PositionCreateRequest(BaseModel):
     target_price: Optional[Decimal] = None
     notes: Optional[str] = None
     recommendation_id: Optional[int] = None  # rec that prompted this position
+    opened_on: Optional[date] = None  # the day it was bought, when recorded later (New York date)
 
 
 class PositionUpdateRequest(BaseModel):
@@ -501,6 +502,7 @@ class PositionUpdateRequest(BaseModel):
 class PositionCloseRequest(BaseModel):
     close_price: Decimal
     notes: Optional[str] = None
+    closed_on: Optional[date] = None  # the day it was sold, when recorded later (New York date)
 
 
 class PositionResponse(BaseModel):

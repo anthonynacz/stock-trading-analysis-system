@@ -46,17 +46,17 @@ type RecGroup = 'flat' | 'entry';
 
 const REC_GROUP_OPTIONS: SegmentOption<RecGroup>[] = [
   { key: 'flat', label: 'All', title: 'One flat list' },
-  { key: 'entry', label: 'By entry', title: 'Group BUY / STRONG_BUY by entry strategy' },
+  { key: 'entry', label: 'By entry', title: 'Group the positive names by entry timing' },
 ];
 
 const POSITIVE_ACTIONS = new Set(['STRONG_BUY', 'BUY']);
 
 /** Display order + copy for the engine's entry strategies (see backend/services/CLAUDE.md § Entry Strategy). */
 const ENTRY_GROUPS: { key: string; label: string; hint: string }[] = [
-  { key: 'PRE_POSITION', label: 'Pre-position', hint: 'Enter ahead of the catalyst' },
-  { key: 'REACTIVE', label: 'Reactive', hint: 'Already up 3%+ today in the call’s direction — entry chases the move' },
-  { key: 'PULLBACK', label: 'Pullback', hint: 'Down 3%+ today against a bullish call — wait for the selling to stabilize' },
-  { key: 'WAIT', label: 'Wait', hint: 'Bullish but waiting for confirmation' },
+  { key: 'PRE_POSITION', label: 'Pre-position', hint: 'An event is coming up' },
+  { key: 'REACTIVE', label: 'Reactive', hint: 'Already up 3%+ today, so buying now chases the move' },
+  { key: 'PULLBACK', label: 'Pullback', hint: 'Down 3%+ today although the signals are positive' },
+  { key: 'WAIT', label: 'Wait', hint: 'Positive, nothing pressing' },
 ];
 
 function groupByEntry(recs: Recommendation[]) {
@@ -322,11 +322,11 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* Recommendations + Ticker Detail — two-column layout */}
+        {/* Signals + Ticker Detail — two-column layout */}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
           <section className="lg:col-span-3">
             <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
-              <h2 className="text-xl font-bold text-text-primary">Recommendations</h2>
+              <h2 className="text-xl font-bold text-text-primary">Signals per stock</h2>
               <div className="flex items-center gap-2 flex-wrap">
                 <SegmentedControl
                   variant="joined"
@@ -348,7 +348,7 @@ export default function Dashboard() {
             ) : recommendations.error ? (
               <ErrorBox message={recommendations.error} />
             ) : recommendations.data?.length === 0 ? (
-              <EmptyCard>No recommendations available</EmptyCard>
+              <EmptyCard>No signals for this day</EmptyCard>
             ) : recGroup === 'flat' ? (
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
                 {(recommendations.data ?? []).map((rec) => (
@@ -390,12 +390,12 @@ export default function Dashboard() {
                   </div>
                 ))}
                 {recGroups.groups.length === 0 && (
-                  <EmptyCard>No BUY / STRONG_BUY recommendations today</EmptyCard>
+                  <EmptyCard>No positive names today</EmptyCard>
                 )}
                 {recGroups.others.length > 0 && (
                   <details className="group">
                     <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-text-secondary hover:text-text-primary transition-colors mb-2">
-                      Hold / Sell ({recGroups.others.length})
+                      Mixed / negative ({recGroups.others.length})
                     </summary>
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
                       {recGroups.others.map((rec) => (
@@ -433,7 +433,7 @@ export default function Dashboard() {
               </div>
             ) : (
               <EmptyCard className="hidden lg:block mt-11">
-                Open a recommendation's details or pick a watchlist ticker
+                Open a stock's details or pick a watchlist ticker
               </EmptyCard>
             )}
           </section>

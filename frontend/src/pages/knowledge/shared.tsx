@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { ActionBadge } from '../../components/ui/badges';
 
 export { ACTION_COLORS, BRAND } from '../../utils/theme';
 
@@ -144,63 +143,5 @@ export function SectionHeading({
       <h3 className={`text-text-primary ${lg ? 'text-lg font-bold mb-1' : 'text-base font-semibold mb-2'}`}>{title}</h3>
       {blurb && <p className={`text-xs text-text-secondary ${lg ? 'mb-4' : 'mb-3'}`}>{blurb}</p>}
     </>
-  );
-}
-
-/* ── PlaybookCard ───────────────────────────────────────────────────────── */
-
-export type PlaybookBadge =
-  | { kind: 'action'; action: string }
-  | { kind: 'class'; className: string; label: string };
-
-export interface Playbook {
-  badge: PlaybookBadge;
-  iv?: 'LOW' | 'HIGH';
-  risk?: 'LOW' | 'MEDIUM' | 'HIGH';
-  /** Free-text tag shown in place of an IV/risk pill (e.g. "Any IV"). */
-  note?: string;
-  title: string;
-  fields: [label: string, text: ReactNode][];
-}
-
-// The playbook IV pill reads the IV cost score: LOW = Cheap (<35), HIGH = Pricey or Expensive (60+).
-const IV_PILL = {
-  LOW: 'bg-green-900/30 text-green-400',
-  HIGH: 'bg-amber-900/30 text-amber-400',
-} as const;
-
-const IV_PILL_TEXT = {
-  LOW: 'CHEAP IV (<35)',
-  HIGH: 'PRICEY IV (60+)',
-} as const;
-
-const RISK_TEXT = {
-  LOW: 'text-green-400',
-  MEDIUM: 'text-amber-400',
-  HIGH: 'text-red-400',
-} as const;
-
-export function PlaybookCard({ badge, iv, risk, note, title, fields }: Playbook) {
-  return (
-    <div className="bg-card border border-border rounded-lg p-4 space-y-3">
-      <div className="flex items-center gap-2">
-        {badge.kind === 'action' ? (
-          <ActionBadge action={badge.action} size="sm" />
-        ) : (
-          <span className={`px-2 py-0.5 rounded text-xs font-bold ${badge.className}`}>{badge.label}</span>
-        )}
-        {iv && <span className={`px-2 py-0.5 rounded text-xs font-bold ${IV_PILL[iv]}`}>{IV_PILL_TEXT[iv]}</span>}
-        {risk && <span className={`text-[10px] font-medium ${RISK_TEXT[risk]}`}>RISK: {risk}</span>}
-        {note && <span className="text-[10px] text-text-secondary font-medium">{note}</span>}
-      </div>
-      <h4 className="text-sm font-semibold text-text-primary">{title}</h4>
-      <div className="text-xs text-text-secondary space-y-1.5">
-        {fields.map(([label, text]) => (
-          <p key={label}>
-            <span className="font-semibold text-text-primary">{label}:</span> {text}
-          </p>
-        ))}
-      </div>
-    </div>
   );
 }

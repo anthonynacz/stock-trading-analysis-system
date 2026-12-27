@@ -157,5 +157,5 @@ export function minutesOnRadar(m: RadarMember, tickId: string): number | null {
   return entered !== null && tick !== null ? (tick - entered) / 60_000 : null;
 }
 
-/** Ticker deep link into the Dashboard's detail panel (same as Discord alert links). */
-export const tickerHref = (ticker: string) => `/?ticker=${encodeURIComponent(ticker)}`;
+/** Ticker deep link into the detail panel on Signals (same as Discord alert links). */
+export const tickerHref = (ticker: string) => `/signals?ticker=${encodeURIComponent(ticker)}`;

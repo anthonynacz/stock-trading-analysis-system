@@ -23,6 +23,7 @@ Three responsibilities:
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -36,6 +37,7 @@ from services.entitlements import (
     get_subscription,
     get_tier_for,
 )
+from services.scoreboard import merge_rules, rules_of
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +86,7 @@ SIGNAL_GROUPS: list[dict[str, str]] = [
 ALERT_KEYS: list[dict[str, Any]] = [
     # Open option positions, checked every 5 minutes of the session (services/exit_watch.py).
     {"key": "exit_watch",        "label": "Exit alerts for your options", "description": "When an open option in Positions falls too far from its best price, is about to expire, or has earnings before expiry. A reminder only: Vela never sells.", "tier_min": "STARTER"},
-    {"key": "rec_change",        "label": "Recommendation changes",     "description": "When a watchlist ticker's daily action flips (e.g., HOLD → BUY).", "tier_min": "STARTER"},
+    {"key": "rec_change",        "label": "Signal summary changes",     "description": "When a watchlist ticker's signals move to another group (e.g., Mixed to Positive).", "tier_min": "STARTER"},
     {"key": "conviction_breach", "label": "Conviction threshold breach", "description": "When a watchlist ticker's conviction crosses your threshold.",   "tier_min": "PRO"},
     {"key": "earnings_proximity","label": "Earnings approaching",        "description": "T-N days before a watchlist ticker reports.",                    "tier_min": "STARTER"},
     {"key": "unusual_flow",      "label": "Unusual options flow",        "description": "Call or put volume ≥3x the 20-day historical average.",         "tier_min": "PRO"},
@@ -187,6 +189,7 @@ def serialize_preferences(pref: UserPreferences) -> dict[str, Any]:
         "custom_universe": list(pref.custom_universe or []),
         "alerts_config": {**defaults["alerts_config"], **(pref.alerts_config or {})},
         "digest_config": {**defaults["digest_config"], **(pref.digest_config or {})},
+        "money_rules": rules_of(pref.money_rules),
         "updated_at": pref.updated_at.isoformat() if pref.updated_at else None,
     }
     return out
@@ -341,6 +344,9 @@ async def validate_and_merge(
         existing = pref.digest_config or _default_digest_config()
         merged = {**existing, **_validate_digest(payload["digest_config"])}
         pref.digest_config = merged
+
+    if "money_rules" in payload:
+        pref.money_rules = merge_rules(pref.money_rules, payload["money_rules"], datetime.now(timezone.utc))
 
     if "custom_universe" in payload:
         max_slots = ent.max_universe_slots

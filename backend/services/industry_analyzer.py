@@ -254,22 +254,22 @@ class IndustryAnalyzer:
             if breadth_pos_pct >= 60:
                 pts = 15
                 signals.append({"signal": "Broad Bullish Breadth", "points": pts,
-                                "detail": f"{bullish_count}/{member_count} sector members rated BUY+ ({breadth_pos_pct:.0f}%)"})
+                                "detail": f"{bullish_count}/{member_count} sector members with positive signals ({breadth_pos_pct:.0f}%)"})
                 score += pts
             elif breadth_pos_pct >= 40:
                 pts = 8
                 signals.append({"signal": "Positive Breadth", "points": pts,
-                                "detail": f"{bullish_count}/{member_count} sector members rated BUY+ ({breadth_pos_pct:.0f}%)"})
+                                "detail": f"{bullish_count}/{member_count} sector members with positive signals ({breadth_pos_pct:.0f}%)"})
                 score += pts
             elif breadth_pos_pct <= 20 and bearish_count >= 2:
                 pts = -15
                 signals.append({"signal": "Bearish Breadth", "points": pts,
-                                "detail": f"{bearish_count}/{member_count} members rated SELL- — broad weakness"})
+                                "detail": f"{bearish_count}/{member_count} members with negative signals — broad weakness"})
                 score += pts
             elif breadth_pos_pct <= 30 and bearish_count >= 2:
                 pts = -8
                 signals.append({"signal": "Negative Breadth", "points": pts,
-                                "detail": f"{bearish_count}/{member_count} members rated SELL-"})
+                                "detail": f"{bearish_count}/{member_count} members with negative signals"})
                 score += pts
 
         # Signal B: % above 50d SMA

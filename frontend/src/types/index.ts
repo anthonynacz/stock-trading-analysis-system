@@ -766,6 +766,8 @@ export interface PositionCreateRequest {
   target_price?: number;
   notes?: string;
   recommendation_id?: number;
+  /** The day it was bought, when recorded later (YYYY-MM-DD, New York). */
+  opened_on?: string;
 }
 
 // ── Multi-bagger scanner ────────────────────────────────────────────────

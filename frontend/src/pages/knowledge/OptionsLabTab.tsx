@@ -116,7 +116,7 @@ const LAB_HEADER_ELEMENTS: LabElement[] = [
     name: 'Directional Bias',
     values: 'BULLISH / BEARISH / NEUTRAL',
     definition:
-      "The engine's read on which way the stock is likely to move next, derived from the full signal stack (same score used on the Dashboard) mapped into three buckets.",
+      "The engine's read on which way the stock is likely to move next, derived from the full signal stack (same score used on Signals) mapped into three buckets.",
     effect:
       'Drives strategy selection together with IV bucket and earnings proximity. A BULLISH + MID IV read inside 14 days of earnings produces BUY_CALL_SPREAD; BULLISH + HIGH IV produces SELL_PUT_SPREAD; NEUTRAL + HIGH IV produces SELL_IRON_CONDOR. See the verdict lookup table below.',
     watchOut:

@@ -35,6 +35,7 @@ import type {
   QuantVolResponse,
 } from '../types';
 import { usePolling } from './usePolling';
+import { getScoreboard, type ScoreboardData } from '../components/desk/deskApi';
 import { getRadar } from '../components/radar/radarApi';
 import { getQuantStatus, getQuantVol } from '../components/quant/quantApi';
 import { RADAR_POLL_LIVE_MS, radarPollMs } from '../components/radar/clock';
@@ -57,7 +58,7 @@ interface QueryOptions {
   /**
    * After the first successful load, keep the previous object when the
    * payload is unchanged and never touch `loading` again — used for /status
-   * so the 30s tick does not re-render the whole Dashboard.
+   * so the 30s tick does not re-render the whole page.
    */
   dedupe?: boolean;
 }
@@ -297,6 +298,11 @@ export function useUniverse(): HookResult<UniverseSummary> {
 export function useDiscoveryCandidates(): HookResult<DiscoveryCandidate[]> {
   const fetcher = useCallback(() => getDiscoveryCandidates(), []);
   return usePolledQuery(fetcher, 'Failed to fetch candidates', { pollMs: 60_000 });
+}
+
+/** The owner's trades after fees against the same money in an index fund (GET /api/scoreboard). */
+export function useScoreboard(): HookResult<ScoreboardData> {
+  return usePolledQuery(getScoreboard, 'Failed to load the scoreboard', { pollMs: 60_000 });
 }
 
 export function usePositions(status?: string): HookResult<Position[]> {

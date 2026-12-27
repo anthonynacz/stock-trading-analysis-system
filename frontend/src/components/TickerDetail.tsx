@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import type { Recommendation, OptionsSnapshot } from '../types';
 import { getTickerRecommendations, getOptions } from '../utils/api';
 import { useTickerTrends } from '../hooks/useEdgeFlow';
-import { shortSectorLabel } from '../utils/theme';
+import { entryLabel, shortSectorLabel } from '../utils/theme';
 import { buildDemotionTooltip, detectDemotion } from '../utils/recommendation';
 import { fmtPrice } from '../utils/format';
 import { ActionBadge, DemotionChip } from './ui/badges';
@@ -130,7 +130,7 @@ function TickerDetail({ ticker, companyName, selectedDate, onClose, rotationProt
 
           {/* No data state — leads the panel so it is not buried under the tools */}
           {!rec && !options && (
-            <EmptyCard>No recommendation or options data available for {ticker}</EmptyCard>
+            <EmptyCard>No signals or options data available for {ticker}</EmptyCard>
           )}
 
           {/* Rotation protection banner */}
@@ -206,7 +206,7 @@ function TickerDetail({ ticker, companyName, selectedDate, onClose, rotationProt
           {rec?.entry_strategy && rec.entry_strategy !== 'HOLD' && (
             <div className="space-y-1">
               <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">Entry</h4>
-              <p className="text-xs text-text-primary">{rec.entry_strategy}</p>
+              <p className="text-xs text-text-primary">{entryLabel(rec.entry_strategy)}</p>
             </div>
           )}
           {rec?.exit_rules && (
@@ -222,8 +222,8 @@ function TickerDetail({ ticker, companyName, selectedDate, onClose, rotationProt
           {/* Suggested options */}
           {rec?.suggested_options && rec.suggested_options.length > 0 && (
             <div className="space-y-1.5">
-              <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">Suggested Options</h4>
-              <SuggestedOptionsList options={rec.suggested_options} />
+              <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">Example contract</h4>
+              <SuggestedOptionsList options={rec.suggested_options} ticker={ticker} />
             </div>
           )}
 
@@ -257,7 +257,7 @@ function TickerDetail({ ticker, companyName, selectedDate, onClose, rotationProt
               }}
               className="w-full py-2 px-3 rounded-md text-xs font-semibold bg-accent-600 hover:bg-accent-500 text-white transition-colors"
             >
-              Open Position
+              I bought it: record the trade
             </button>
           </div>
 

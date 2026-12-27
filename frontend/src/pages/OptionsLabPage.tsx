@@ -644,7 +644,12 @@ function DeepDetail({
 
       {/* Strategy card */}
       <section>
-        <SectionHeader title="Strategy Recommendation" />
+        <SectionHeader title="Strategy picked by rule" />
+        <p className="text-[11px] leading-snug text-amber-300/90 mb-2">
+          A match of signals and option prices, not a tested trade: as monthly trades, calls, puts and spreads all failed
+          our test.{' '}
+          <Link to="/knowledge?tab=evidence" className="underline underline-offset-2 hover:text-amber-200">Test results</Link>
+        </p>
         <StrategyCard strategy={r.strategy} />
       </section>
 

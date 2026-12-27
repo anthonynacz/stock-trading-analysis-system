@@ -19,7 +19,7 @@ import type {
   ChartResponse,
 } from '../types';
 import { getApiErrorMessage, getChartDatasets, getIndustries, runChartQuery } from '../utils/api';
-import { BRAND, PALETTE } from '../utils/theme';
+import { BRAND, PALETTE, getActionLabel } from '../utils/theme';
 import { EmptyCard, ErrorBox } from '../components/ui/feedback';
 import { TabBar } from '../components/ui/TabBar';
 
@@ -221,7 +221,7 @@ function SignalBreakdownForm({
   setForm: (f: Partial<FormState>) => void;
   info: ChartDatasetInfo | null;
 }) {
-  const actionOptions = (info?.actions ?? []).map((a) => ({ key: a, label: a.replace('_', ' ') }));
+  const actionOptions = (info?.actions ?? []).map((a) => ({ key: a, label: getActionLabel(a) }));
   const aggOptions = info?.aggregations ?? ['count', 'sum', 'avg', 'min', 'max'];
   return (
     <>

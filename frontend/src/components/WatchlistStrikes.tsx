@@ -10,6 +10,7 @@ import { RiskLevel } from '../utils/options';
 import { BudgetSlider } from './BudgetSlider';
 import { RiskLevelTabs } from './RiskLevelTabs';
 import { StrikeCard } from './StrikeCard';
+import { ContractNote } from './ui/ContractNote';
 import { LoadingRow } from './ui/feedback';
 
 interface WatchlistStrikesProps {
@@ -39,8 +40,8 @@ function TickerStrikeRow({
         </div>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-        {pair.recommended_call && <StrikeCard rec={pair.recommended_call} type="CALL" variant="mini" />}
-        {pair.recommended_put && <StrikeCard rec={pair.recommended_put} type="PUT" variant="mini" />}
+        {pair.recommended_call && <StrikeCard rec={pair.recommended_call} type="CALL" ticker={ticker} variant="mini" />}
+        {pair.recommended_put && <StrikeCard rec={pair.recommended_put} type="PUT" ticker={ticker} variant="mini" />}
       </div>
     </div>
   );
@@ -181,6 +182,7 @@ export default function WatchlistStrikes({ selectedDate }: WatchlistStrikesProps
       {/* Results */}
       {result && !loading && (
         <div className="space-y-3">
+          <ContractNote />
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <p className="text-xs text-text-secondary">
               {result.scanned} tickers &middot; {result.with_results} with options data
@@ -209,7 +211,7 @@ export default function WatchlistStrikes({ selectedDate }: WatchlistStrikesProps
             </div>
           ) : (
             <p className="text-sm text-text-secondary text-center py-4">
-              No strike recommendations found — try increasing the budget
+              No strikes found — try increasing the budget
             </p>
           )}
         </div>

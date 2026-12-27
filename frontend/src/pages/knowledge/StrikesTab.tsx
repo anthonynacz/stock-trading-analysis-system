@@ -13,7 +13,7 @@ const PROFILES = [
     callDelta: '0.50 – 0.80',
     putDelta: '-0.80 – -0.50',
     dte: '7 – 30 days',
-    desc: 'ITM/ATM strikes with shorter expiry. Highest probability of profit, lowest leverage. Best for high-conviction directional plays.',
+    desc: 'ITM/ATM strikes with shorter expiry. Highest probability of profit, lowest leverage. Costs the most per contract.',
   },
   {
     name: 'Moderate',
@@ -21,7 +21,7 @@ const PROFILES = [
     callDelta: '0.30 – 0.55',
     putDelta: '-0.55 – -0.30',
     dte: '14 – 50 days',
-    desc: 'ATM to slightly OTM. Balanced cost vs probability. Good default for most recommendations.',
+    desc: 'ATM to slightly OTM. Balanced cost vs probability. The default profile.',
   },
   {
     name: 'Aggressive',

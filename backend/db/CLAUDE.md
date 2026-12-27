@@ -52,7 +52,8 @@ These columns were added via `ALTER TABLE` and may need to be re-added if the da
 - `market_news.provider / kind / is_extra` (migration `f2b8c4d6a913`, idempotent, on the head `c3d8f1a6b402`): `provider` finnhub / fmp / newsapi (NULL = older row, not knowable; backfilled `finnhub` only for finnhub.io URLs), `kind` news / press_release / filing (default news), `is_extra` true for the store-only extras (`services/news_extras.py`). Readers filter with `db.news_sets.legacy_news()`; index `ix_news_extra_kind_published (is_extra, kind, published_at)`. Downgrade deletes the extras. No retention touches `market_news`.
 - `suggested_options.bid / ask / price_basis / quote_source / quote_at / earnings_date` and `positions.peak_price / peak_at` (migration `b6d1f3a8c524`, idempotent): the quote behind a suggested contract, and the best price the exit watch has seen. NULL on older rows.
 - `analyst_ratings.source` (migration `d4a7e2c91b63`): fmp / finnhub / NULL = scored, `yahoo` = shown only.
-- `options_snapshots.volume_today_share` (migration `e8b3c5d17f20`, the head): share of the volume from contracts traded that day; NULL = not known.
+- `options_snapshots.volume_today_share` (migration `e8b3c5d17f20`): share of the volume from contracts traded that day; NULL = not known.
+- `user_preferences.money_rules` (JSON, migration `f7c1d9e4a230`, the head): account size, option money, limits and broker fees; NULL = `services/scoreboard.py DEFAULT_RULES`. Personal: never log it.
 - **All user-owned tables** — `user_id INTEGER REFERENCES users(id)` added by `_ensure_user_id_columns()` in `init_db.py` on first startup after the retrofit. Idempotent.
 
 ## Known Schema Caveats

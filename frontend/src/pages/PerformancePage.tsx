@@ -5,7 +5,7 @@ import type { OutcomeBucket, OutcomesSummary } from '../types';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { EmptyCard, ErrorBox } from '../components/ui/feedback';
 import { fmtPct, fmtSigned } from '../utils/format';
-import { ACTION_TEXT_CLASS } from '../utils/theme';
+import { ACTION_TEXT_CLASS, getActionLabel } from '../utils/theme';
 
 const WINDOWS = [30, 90, 180] as const;
 const HORIZON_LABEL: Record<string, string> = {
@@ -105,10 +105,9 @@ export default function PerformancePage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold mb-1">Performance</h1>
             <p className="text-sm text-text-secondary max-w-2xl">
-              Forward-return scoring of past recommendations at 1, 5, and 20 trading days.
-              A directional call is a "hit" when the spot return matches its direction
-              (BUYs up, SELLs down). Per-signal rows attribute each rec's outcome to the
-              signals that fired, sign-adjusted by the signal's points.
+              What stocks did 1, 5 and 20 trading days after each signal reading.
+              A "hit" is a positive reading followed by a rise, or a negative one followed by a fall. Per-signal rows give each
+              reading's outcome to the signals that fired, with the sign of the signal's points.
             </p>
           </div>
           <SegmentedControl
@@ -125,7 +124,7 @@ export default function PerformancePage() {
         {data !== null && !hasData && (
           <EmptyCard>
             No scored outcomes yet. The nightly scoring job runs at 18:00 ET on weekdays and
-            backfills the last 180 days of recommendations on its first run — check back after
+            backfills the last 180 days of readings on its first run — check back after
             the next run, or trigger it from the backend.
           </EmptyCard>
         )}
@@ -135,7 +134,7 @@ export default function PerformancePage() {
             {/* Overall */}
             <section className="space-y-2">
               <h2 className="text-sm font-bold text-text-secondary uppercase tracking-wider">
-                Overall · {data.rows} scored recommendations
+                Overall · {data.rows} scored readings
               </h2>
               <div className="flex gap-3 flex-wrap">
                 {Object.entries(data.overall).map(([h, bucket]) => (
@@ -147,13 +146,13 @@ export default function PerformancePage() {
             {/* By action */}
             <section className="space-y-2">
               <h2 className="text-sm font-bold text-text-secondary uppercase tracking-wider">
-                By action
+                By label
               </h2>
               <div className="bg-card border border-border rounded-lg overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-left text-[10px] uppercase tracking-wider text-text-secondary border-b border-border">
-                      <th className="px-3 py-2">Action</th>
+                      <th className="px-3 py-2">Label</th>
                       {['t1', 't5', 't20'].map((h) => (
                         <th key={h} className="px-3 py-2 text-right">
                           {HORIZON_LABEL[h]} hit / avg ret
@@ -166,7 +165,7 @@ export default function PerformancePage() {
                     {Object.entries(data.by_action).map(([action, buckets]) => (
                       <tr key={action}>
                         <td className={`px-3 py-2 font-semibold ${ACTION_TEXT_CLASS[action] ?? ''}`}>
-                          {action}
+                          {getActionLabel(action)}
                         </td>
                         {['t1', 't5', 't20'].map((h) => {
                           const b = buckets[h];

@@ -379,7 +379,7 @@ export const createPosition = (data: PositionCreateRequest) =>
 export const updatePosition = (id: number, data: Record<string, unknown>) =>
   api.put<Position>(`/positions/${id}`, data).then((r) => parsePosition(r.data));
 
-export const closePosition = (id: number, data: { close_price: number; notes?: string }) =>
+export const closePosition = (id: number, data: { close_price: number; notes?: string; closed_on?: string }) =>
   api.post<Position>(`/positions/${id}/close`, data).then((r) => parsePosition(r.data));
 
 export const deletePosition = (id: number) =>

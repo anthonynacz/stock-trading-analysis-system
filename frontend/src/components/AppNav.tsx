@@ -4,16 +4,18 @@ import { useAuth } from '../contexts/AuthContext';
 import { fmtCount, useEntitlements } from '../contexts/EntitlementsContext';
 
 const primaryLinks = [
-  { to: '/', label: 'Dashboard' },
-  { to: '/industries', label: 'Industries' },
-  { to: '/research', label: 'Research' },
-  { to: '/options-lab', label: 'Options Lab' },
-  { to: '/scanner', label: 'Scanner' },
-  { to: '/radar', label: 'Radar' },
+  { to: '/', label: 'Home' },
   { to: '/positions', label: 'Positions' },
+  { to: '/check', label: 'Check a trade' },
+  { to: '/signals', label: 'Signals' },
+  { to: '/research', label: 'Research' },
+  { to: '/radar', label: 'Radar' },
 ] as const;
 
 const moreLinks = [
+  { to: '/options-lab', label: 'Options Lab' },
+  { to: '/scanner', label: 'Scanner' },
+  { to: '/industries', label: 'Industries' },
   { to: '/charts', label: 'Charts' },
   { to: '/performance', label: 'Performance' },
   { to: '/quant', label: 'Volatility' },
