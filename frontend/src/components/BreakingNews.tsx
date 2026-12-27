@@ -2,6 +2,7 @@ import { memo } from 'react';
 import type { BreakingNewsItem, BreakingNewsTicker } from '../types';
 import { fmtSigned, formatRelativeTime } from '../utils/format';
 import { ACTION_COLORS, getActionLabel } from '../utils/theme';
+import { KindBadge } from './desk/KindBadge';
 import { LoadingRow } from './ui/feedback';
 
 export type DetailFocus = 'strikes' | null;
@@ -91,6 +92,7 @@ function BreakingNews({ items, loading, error, hours, onOpenDetail, strikes = tr
               >
                 {item.sentiment_score == null ? '·' : fmtSigned(item.sentiment_score, 2)}
               </span>
+              <KindBadge kind={item.kind} />
               {item.impact_level === 'HIGH' && (
                 <span className="px-1.5 py-px rounded text-[9px] font-bold uppercase tracking-wider bg-red-900/40 text-red-300 border border-red-500/30 shrink-0">
                   High impact

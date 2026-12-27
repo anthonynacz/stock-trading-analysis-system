@@ -25,6 +25,7 @@ from db.models import (
 )
 from db.news_sets import legacy_news
 from services.intraday_news import filter_material_news
+from utils.news_kind import news_kind
 
 # Must match the prefix written by intraday_news.run_intraday_news_scan.
 REVISION_PREFIX = "intraday_news["
@@ -84,6 +85,7 @@ def build_breaking_items(
             "source_url": news.source_url,
             "category": news.category,
             "impact_level": news.impact_level,
+            "kind": news_kind(news.headline),
             "sentiment_score": _num(news.sentiment_score),
             "published_at": news.published_at.isoformat() if news.published_at else None,
             "tickers": [

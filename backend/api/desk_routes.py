@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from db.connection import get_db
-from db.models import EarningsCalendar, OptionsSnapshot, Position, QuantDailyBar, User, UserPreferences
+from db.models import AnalystRating, EarningsCalendar, OptionsSnapshot, Position, QuantDailyBar, User, UserPreferences
 from db.queries import followed_tickers
 from radar import calendar_nyse as cal
 from services import scoreboard as sb
 from services import trade_check as tc
+from services.analyst_tracker import changes_for_display
 from services.earnings_calendar import next_earnings, report_before_expiry, report_reaction, split_reports
 from services.exit_watch import limits as exit_limits
 from utils.data_sources import DataSourceClient
@@ -29,6 +30,7 @@ router = APIRouter(prefix="/api", tags=["desk"])
 FUND = "SPY"
 STRIKE_BAND = 0.30          # strikes offered within 30% of the stock price
 EARNINGS_AHEAD, EARNINGS_BACK = 30, 14       # calendar days shown on News & earnings
+ANALYST_BACK = 14           # calendar days of analyst changes shown there
 HISTORY_DAYS = 760          # calendar days of closes behind the break-even history (~2 years)
 IV_MAX_AGE = timedelta(days=5)
 _TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
@@ -204,3 +206,17 @@ async def check_trade(body: TradeCheckRequest, db: AsyncSession = Depends(get_db
         session_open=tc.in_regular_session(now))
     return {"ticker": t, "side": body.side, "strike": body.strike, "expiry": body.expiry.isoformat(),
             "contracts": body.contracts, "quote": quote, "checked_at": now.isoformat(), **out}
+
+
+@router.get("/analyst-changes")
+async def get_analyst_changes(ticker: str | None = None, db: AsyncSession = Depends(get_db),
+                              user: User = Depends(get_current_user)):
+    """Upgrades, downgrades, new coverage and moved price targets: the names the user follows, or one ticker."""
+    watched, held = await followed_tickers(db, user)
+    names = {_ticker(ticker)} if ticker else watched | held
+    if not names:
+        return []
+    since = datetime.now(timezone.utc) - timedelta(days=ANALYST_BACK)
+    rows = (await db.execute(select(AnalystRating).where(
+        AnalystRating.ticker.in_(names), AnalystRating.published_at >= since))).scalars().all()
+    return changes_for_display(list(rows), held)

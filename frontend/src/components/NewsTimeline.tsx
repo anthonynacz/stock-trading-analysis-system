@@ -1,13 +1,17 @@
 import { memo, useState, useMemo } from 'react';
 import { EmptyCard } from './ui/feedback';
-import type { NewsItem } from '../types';
-import { SENTIMENT_COLOR, IMPACT_COLORS } from '../utils/theme';
+import type { NewsItem, NewsKind } from '../types';
+import { SENTIMENT_COLOR } from '../utils/theme';
+import { KindBadge } from './desk/KindBadge';
+import { KIND_LOOK, lookOf } from './desk/newsKinds';
 
 interface NewsTimelineProps {
   items: NewsItem[];
   /** Makes the ticker badges buttons. */
   onTicker?: (ticker: string) => void;
   emptyText?: string;
+  /** Rows shown bigger (components/desk/newsPriority.ts). */
+  loud?: Set<number>;
   industries?: string[];
   industry?: string;
   onIndustryChange?: (industry: string) => void;
@@ -30,22 +34,23 @@ function NewsTimeline({
   items,
   onTicker,
   emptyText = 'No news available',
+  loud,
   industries,
   industry,
   onIndustryChange,
 }: NewsTimelineProps) {
-  const [categoryFilter, setCategoryFilter] = useState('');
+  const [kindFilter, setKindFilter] = useState('');
   const [impactFilter, setImpactFilter] = useState('');
   const [page, setPage] = useState(0);
 
-  const categories = useMemo(
-    () => [...new Set(items.map((n) => n.category).filter(Boolean))] as string[],
-    [items],
-  );
+  const kinds = useMemo(() => {
+    const present = new Set(items.map((n) => n.kind));
+    return (Object.keys(KIND_LOOK) as NewsKind[]).filter((k) => present.has(k));
+  }, [items]);
 
   const filtered = useMemo(() => {
     let result = items;
-    if (categoryFilter) result = result.filter((n) => n.category === categoryFilter);
+    if (kindFilter) result = result.filter((n) => n.kind === kindFilter);
     if (impactFilter) result = result.filter((n) => n.impact_level === impactFilter);
     // Non-mutating sorted copy: the API array is shared state held by useNews
     return result.map((n) => ({
@@ -54,7 +59,7 @@ function NewsTimeline({
         .sort((a, b) => b.relevance_score - a.relevance_score)
         .slice(0, 5),
     }));
-  }, [items, categoryFilter, impactFilter]);
+  }, [items, kindFilter, impactFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
@@ -71,20 +76,21 @@ function NewsTimeline({
             onChange={(e) => { onIndustryChange(e.target.value); setPage(0); }}
             className="bg-card border border-border rounded px-2 py-1 text-xs text-text-primary focus:border-text-secondary"
           >
-            <option value="">All Industries</option>
+            <option value="">All industries</option>
             {industries.map((ind) => (
               <option key={ind} value={ind}>{ind}</option>
             ))}
           </select>
         )}
         <select
-          value={categoryFilter}
-          onChange={(e) => { setCategoryFilter(e.target.value); setPage(0); }}
+          value={kindFilter}
+          aria-label="Category"
+          onChange={(e) => { setKindFilter(e.target.value); setPage(0); }}
           className="bg-card border border-border rounded px-2 py-1 text-xs text-text-primary focus:border-text-secondary"
         >
-          <option value="">All Categories</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>{c}</option>
+          <option value="">All categories</option>
+          {kinds.map((k) => (
+            <option key={k} value={k}>{KIND_LOOK[k].label}</option>
           ))}
         </select>
         <select
@@ -92,7 +98,7 @@ function NewsTimeline({
           onChange={(e) => { setImpactFilter(e.target.value); setPage(0); }}
           className="bg-card border border-border rounded px-2 py-1 text-xs text-text-primary focus:border-text-secondary"
         >
-          <option value="">All Impact</option>
+          <option value="">All impact</option>
           <option value="HIGH">High</option>
           <option value="MEDIUM">Medium</option>
           <option value="LOW">Low</option>
@@ -130,13 +136,18 @@ function NewsTimeline({
         <EmptyCard>{emptyText}</EmptyCard>
       ) : (
         <div className="space-y-1">
-          {paged.map((item) => (
+          {paged.map((item) => {
+            const big = loud?.has(item.id) ?? false;
+            const text = `${big ? 'text-lg font-bold' : 'text-sm'} text-text-primary leading-snug`;
+            return (
             <div
               key={item.id}
-              className="flex items-start gap-3 py-2 border-b border-border/50 last:border-0"
+              className={`flex items-start gap-3 border-l-4 pl-3 ${lookOf(item.kind).edge} ${
+                big ? 'pr-3 py-3 my-2 rounded-r-lg bg-gradient-to-r from-orange-500/20 to-transparent' : 'py-2'
+              }`}
             >
               {/* Sentiment dot + score */}
-              <div className="mt-1 flex-shrink-0 flex items-center gap-1.5">
+              <div className="mt-1 w-12 flex-shrink-0 flex items-center gap-1.5">
                 <div
                   className="w-2 h-2 rounded-full"
                   style={{
@@ -157,6 +168,12 @@ function NewsTimeline({
 
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-0.5">
+                  <KindBadge kind={item.kind} size={big ? 'lg' : 'sm'} />
+                  {big && (
+                    <span className="px-2.5 py-1 rounded bg-orange-500 text-black text-xs font-extrabold uppercase tracking-wide whitespace-nowrap">
+                      High impact
+                    </span>
+                  )}
                   {item.published_at && (
                     <span className="text-text-secondary text-[10px] whitespace-nowrap">
                       {formatTime(item.published_at)}
@@ -165,17 +182,6 @@ function NewsTimeline({
                   {item.source && (
                     <span className="px-1.5 py-0.5 rounded bg-border text-text-secondary text-[10px] font-medium">
                       {item.source}
-                    </span>
-                  )}
-                  {item.impact_level && (
-                    <span
-                      className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                      style={{
-                        backgroundColor: IMPACT_COLORS[item.impact_level] + '22',
-                        color: IMPACT_COLORS[item.impact_level],
-                      }}
-                    >
-                      {item.impact_level}
                     </span>
                   )}
                   {item.related_tickers?.length > 0 && (
@@ -199,17 +205,18 @@ function NewsTimeline({
                     href={item.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-sm text-text-primary hover:text-new-entrant transition-colors leading-snug"
+                    className={`${text} hover:text-new-entrant transition-colors`}
                     onClick={(e) => e.stopPropagation()}
                   >
                     {item.headline}
                   </a>
                 ) : (
-                  <p className="text-sm text-text-primary leading-snug">{item.headline}</p>
+                  <p className={text}>{item.headline}</p>
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
