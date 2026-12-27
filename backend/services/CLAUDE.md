@@ -288,6 +288,11 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   on funds (Yahoo, since the 1990s) and stocks (the `earnings-drift` files, eligible only by what was known at the time)
   against holding SPY and half IVW / half IWM, in a $17,000 account with the owner's fees. Textbook settings, six rules and
   pass marks fixed in the docstring before any result: do not tune them. A pass goes on to paper, not to money.
+  **Result 2026-12-27: no rule passed.** Yearly return / worst fall against holding SPY over the same years: trend S&P +9.3% / 25%
+  (SPY +10.7% / 55%, 1993-2026), trend own mix +7.0% / 27% (own mix +9.7% / 55%, 2001-2026), sectors +7.9% / 47% (+8.1% / 55%), two
+  regions +8.3% / 34% (+11.2% / 55%), top 20 stocks +17.7% / 51% (+14.6% / 34%, December 2018-2026; +11.1% with 40 names, +20.9%
+  with 10: not stable), stocks + trend +4.8% / 49%. Trend rules halve the worst fall but give no better return for their swings
+  than holding, and cost 6 points a year in the second half of the time.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
