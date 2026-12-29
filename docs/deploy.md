@@ -111,6 +111,8 @@ Run workflow → `status`. It prints the deployed commit and the containers and 
   - `monthly-study-report` changes nothing: the download's progress, then its results. Aggregates only.
   - `source-audit` changes nothing: `python -m services.source_audit`, whether earnings dates, ratings, insider trades,
     prices and implied vol are right, complete and on time (stored rows, and ~40 names asked live).
+  - `ops-audit` changes nothing: `python -m services.ops_audit`, whether scheduled jobs and radar scans run on time,
+    whether alerts arrive, and how full and fast the server is. Counts, times and sizes only.
   - `earnings-data-check` changes nothing: `python -m services.earnings_data_check`, whether the FMP plan's past report
     dates, expected EPS and delisted companies are good enough to test the drift after earnings surprises.
   - `earnings-drift` starts `python -m services.earnings_drift_study run` **detached** in the backend container: past report

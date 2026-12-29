@@ -2,7 +2,7 @@
 # Server-side deploy: fast-forward this checkout to origin/main and rebuild the services whose code changed.
 #
 # Run by the GitHub Actions deploy key through an SSH forced command (docs/deploy.md), where the request
-# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|db-backup-status|db-backup-test|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|contract-audit|source-audit|contract-replay|contract-replay-report|daytrade-test|monthly-study|monthly-study-report|earnings-data-check|earnings-drift|earnings-drift-report|slow-rules|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
+# arrives in SSH_ORIGINAL_COMMAND, or by hand on the server:  scripts/deploy.sh [auto|all|backend|radar|frontend|gate|status|db-backup-status|db-backup-test|quant-backfill|quant-audit|signal-report|news-event-plan|news-event-study|news-event-report|news-label-audit|news-label-report|news-link-retest|finbert-review|score-review|score-v2-report|cheap-options-test|contract-audit|source-audit|ops-audit|contract-replay|contract-replay-report|daytrade-test|monthly-study|monthly-study-report|earnings-data-check|earnings-drift|earnings-drift-report|slow-rules|radar-compare|radar-probe|radar-phase-study|radar-phase-report]
 #
 #   auto      rebuild what the pulled commits touched (backend/ -> backend + radar, frontend/ -> frontend,
 #             docker-compose.yml -> everything; *.md files never count); nothing to pull -> nothing to do
@@ -45,6 +45,8 @@
 #             worth it (python -m services.contract_audit); aggregates only
 #   source-audit   changes nothing: are earnings dates, ratings, insider trades, prices and implied vol right, complete and
 #             on time (python -m services.source_audit); asks Yahoo, Finnhub and FMP about 40 names; counts only
+#   ops-audit   changes nothing: did the scheduled jobs and radar scans run on time, did alerts arrive, how full and fast is
+#             the server (python -m services.ops_audit); counts, times and sizes only
 #   earnings-data-check   changes nothing: does the FMP plan hold the history a test of earnings surprises needs (about
 #             110 FMP requests, 40 at Yahoo, stored bars); counts only
 #   earnings-drift   downloads nine years of report dates and share prices from FMP (no extra cost, capped in code), DETACHED
@@ -78,9 +80,9 @@ set -euo pipefail
 main() {
   local want="${SSH_ORIGINAL_COMMAND:-${1:-auto}}"
   case "$want" in
-    auto | all | backend | radar | frontend | gate | status | db-backup-status | db-backup-test | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | contract-audit | source-audit | contract-replay | contract-replay-report | daytrade-test | monthly-study | monthly-study-report | earnings-data-check | earnings-drift | earnings-drift-report | slow-rules | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
+    auto | all | backend | radar | frontend | gate | status | db-backup-status | db-backup-test | quant-backfill | quant-audit | signal-report | news-event-plan | news-event-study | news-event-report | news-label-audit | news-label-report | news-link-retest | finbert-review | score-review | score-v2-report | cheap-options-test | contract-audit | source-audit | ops-audit | contract-replay | contract-replay-report | daytrade-test | monthly-study | monthly-study-report | earnings-data-check | earnings-drift | earnings-drift-report | slow-rules | radar-compare | radar-probe | radar-phase-study | radar-phase-report) ;;
     *)
-      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, db-backup-status, db-backup-test, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, contract-audit, source-audit, contract-replay, contract-replay-report, daytrade-test, monthly-study, monthly-study-report, earnings-data-check, earnings-drift, earnings-drift-report, slow-rules, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
+      echo "deploy: unknown request (use auto, all, backend, radar, frontend, gate, status, db-backup-status, db-backup-test, quant-backfill, quant-audit, signal-report, news-event-plan, news-event-study, news-event-report, news-label-audit, news-label-report, news-link-retest, finbert-review, score-review, score-v2-report, cheap-options-test, contract-audit, source-audit, ops-audit, contract-replay, contract-replay-report, daytrade-test, monthly-study, monthly-study-report, earnings-data-check, earnings-drift, earnings-drift-report, slow-rules, radar-compare, radar-probe, radar-phase-study or radar-phase-report)" >&2
       exit 2
       ;;
   esac
@@ -208,6 +210,14 @@ main() {
     echo "sources: $(git log --oneline -1)"
     docker compose exec -T backend timeout 660 nice -n 10 python -m services.source_audit \
       || echo "sources: the audit failed" >&2
+    exit 0
+  fi
+
+  if [ "$want" = ops-audit ]; then
+    # Read-only: SELECTs in a read-only session, host numbers and GET requests to this backend's own pages.
+    echo "operations: $(git log --oneline -1)"
+    docker compose exec -T backend timeout 300 nice -n 10 python -m services.ops_audit \
+      || echo "operations: the audit failed" >&2
     exit 0
   fi
 
