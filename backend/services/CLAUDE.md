@@ -293,6 +293,8 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   regions +8.3% / 34% (+11.2% / 55%), top 20 stocks +17.7% / 51% (+14.6% / 34%, December 2018-2026; +11.1% with 40 names, +20.9%
   with 10: not stable), stocks + trend +4.8% / 49%. Trend rules halve the worst fall but give no better return for their swings
   than holding, and cost 6 points a year in the second half of the time.
+- **Operations audit** (`services/ops_audit.py`, deploy request `ops-audit`, read-only): scheduled jobs and radar scans on
+  time, alerts that arrived, page speed, host and table sizes. `SLOTS` mirrors `scheduler.py` (a test compares them).
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
