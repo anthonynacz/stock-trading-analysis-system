@@ -33,7 +33,7 @@ MIGRATIONS = tuple(BACKEND / "alembic" / "versions" / f for f in (
     "d6e2a4c8b1f9_radar_tables.py", "f3a9c2d7e510_radar_scan_request_options.py", "a8d4e6f2c913_radar_settings.py",
     "b2c7e9f4a816_radar_option_history.py", "d1f6a3c8e502_radar_runtime_extended.py",
     "b7e2f4a9c618_radar_runtime_option_feed.py", "e4b9d2f6a170_radar_runtime_fast_quotes.py",
-    "c3d8f1a6b402_radar_option_shadow.py"))
+    "c3d8f1a6b402_radar_option_shadow.py", "a9e3c7d2f518_radar_context_cache.py"))
 
 SESSION = "2026-09-28"
 TICK = "2026-09-28T13:35:00Z"
@@ -766,6 +766,8 @@ CONTRACT_QUOTES_REVISION = "b6d1f3a8c524"  # suggested_options quotes + position
 RATING_SOURCE_REVISION = "d4a7e2c91b63"  # analyst_ratings.source (services/analyst_tracker.py)
 VOLUME_SHARE_REVISION = "e8b3c5d17f20"  # options_snapshots.volume_today_share
 MONEY_RULES_REVISION = "f7c1d9e4a230"  # user_preferences.money_rules
+CONTEXT_CACHE_REVISION = "a9e3c7d2f518"  # radar_context_cache (radar/context.py)
+FMP_USAGE_REVISION = "b3f8d1c6e742"  # fmp_usage (radar/fmp_usage.py)
 
 
 def _migration_sql(*, raw: bool = False, migrations: tuple[Path, ...] = MIGRATIONS) -> list[str]:
@@ -1028,7 +1030,9 @@ def test_migration_is_the_single_head_after_recommendation_outcomes() -> None:
     assert scripts.get_revision(RATING_SOURCE_REVISION).down_revision == CONTRACT_QUOTES_REVISION
     assert scripts.get_revision(VOLUME_SHARE_REVISION).down_revision == RATING_SOURCE_REVISION
     assert scripts.get_revision(MONEY_RULES_REVISION).down_revision == VOLUME_SHARE_REVISION
-    assert scripts.get_heads() == [MONEY_RULES_REVISION]
+    assert scripts.get_revision(CONTEXT_CACHE_REVISION).down_revision == MONEY_RULES_REVISION
+    assert scripts.get_revision(FMP_USAGE_REVISION).down_revision == CONTEXT_CACHE_REVISION
+    assert scripts.get_heads() == [FMP_USAGE_REVISION]
 
 
 def test_session_tickers_lists_every_name_with_rows_or_events_in_the_session(radar_store):

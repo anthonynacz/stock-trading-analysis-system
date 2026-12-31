@@ -789,7 +789,7 @@ def refresh(store: Any, tickers: list[str] | None = None, *, fetch: Fetch | None
         fresh = {s: d for s, d in got.items() if s in radar_names or not context_fresh(prev.get(s), now, ttl)}
         try:
             from .context import add_context
-            add_context(fresh, now)          # FMP: catalysts, exact earnings dates, float (when a key is set)
+            add_context(fresh, now, store=store, radar_names=radar_names)    # FMP (when a key is set); slow parts cached
         except Exception:  # noqa: BLE001 - context is a bonus; the option metrics are stored regardless
             logger.warning("options: market context failed", exc_info=True)
         stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

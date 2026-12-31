@@ -100,7 +100,7 @@ APScheduler runs in-process inside the backend container. Multiple backend repli
 
 A 5-minute racing-stocks scanner, `backend/radar/`. It was ported from the daily-market-analysis repo; `backend/radar/PORT_SPEC.md` is binding and `backend/radar/docs/` holds the design docs.
 - **Runs:** in its own compose service `radar` (same image, `python -m radar.worker`), not in the backend's APScheduler. Keep exactly one `radar` instance; a Postgres advisory lock (key 771234) also guards this.
-- **Writes:** only `radar_*` tables, through `radar/store.py`.
+- **Writes:** only `radar_*` tables, through `radar/store.py` (and the FMP download counter `fmp_usage`, `radar/fmp_usage.py`).
 - **Housekeeping:** archives tables to verified monthly gz backups on the `radar_backups` volume when lookups degrade, with 3-month retention. It runs nightly at 03:30 ET, or from `POST /api/radar/housekeeping` (admin).
 - **Alerts:** new radar entries are pushed by the worker as the `radar_entry` Discord alert.
 - **Scan now:** `POST /api/radar/scan` writes `radar_runtime.scan_request`; the worker polls it every 5 s and runs an extra tick of the latest boundary under its own scan_log run id (schedule and counters untouched).

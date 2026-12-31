@@ -60,6 +60,7 @@ POST /api/positions/{id}/close         # Close position { close_price, notes?, c
 DELETE /api/positions/{id}             # Hard delete position
 POST /api/positions/{id}/refresh-price # Refresh one price: stock via yfinance, option at the contract's MarketData mid (services/pnl.py)
 POST /api/positions/refresh-all        # Refresh every OPEN position the same way. Position rows carry price_source (marketdata|yahoo|manual), price_basis (mid|last), price_as_of
+GET  /api/fmp-usage                    # FMP downloads of the last 30 days by use against the 20 GB plan limit (radar/fmp_usage.py)
 GET  /api/scoreboard                   # Recorded trades after fees vs the same money in SPY; option money and limits (api/desk_routes.py)
 GET  /api/trade-check/contracts/{ticker} # Expiries and strikes with bid / ask for the trade check form
 POST /api/trade-check                  # { ticker, side, strike, expiry, contracts } → verdict stop|warn|ok, checks, numbers

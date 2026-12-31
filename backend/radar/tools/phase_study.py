@@ -559,7 +559,7 @@ def stage_fetch(cache: Cache, *, tx: Any = None, key: str | None = None, rps: fl
                    "production shares the FMP key and the radar scans then). Use --force to override.")
     if tx is None:
         from radar.fetch import HttpTransport
-        tx = HttpTransport(key)
+        tx = HttpTransport(key, use="studies")
     cache.init()
     plan = cache.plan()
     if plan is None:

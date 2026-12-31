@@ -233,7 +233,7 @@ def default_getter(key: str, params: dict, limiter: Callable[[], None] | None = 
 
     def get(path: str, query: dict) -> tuple[int | None, Any]:
         pacer.wait()
-        return fmp_request(path, query, key=key, timeout=float(params["timeout_s"]))
+        return fmp_request(path, query, key=key, timeout=float(params["timeout_s"]), use="news archive")
 
     return get
 

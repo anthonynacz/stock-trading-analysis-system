@@ -19,6 +19,7 @@ import pandas as pd
 import yfinance as yf
 
 from config import settings
+from radar import fmp_usage
 from utils.iv_measure import pick_iv_expiries
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,11 @@ _RATE_LIMITS: dict[str, tuple[int, float]] = {
     "newsapi": (100, 86_400),   # 100 calls / day
     "yfinance": (1, 0.5),       # 1 call per 0.5 s  (min delay)
 }
+
+
+# What a download is for, by its path (radar/fmp_usage.py).
+FMP_USES = (("/grade/", "analyst ratings"), ("/stock_news", "news"), ("earning_calendar", "earnings"),
+            ("/income-statement/", "earnings"), ("/insider-trading", "insider trades"), ("/stock/", "market lists"))
 
 
 def window_expirations(expirations: Any, mode: str, today: date) -> list[str]:
@@ -184,6 +190,7 @@ class DataSourceClient:
         params["apikey"] = settings.FMP_API_KEY
         url = f"https://financialmodelingprep.com{path}"
         resp = self._http.get(url, params=params)
+        fmp_usage.count(next((use for part, use in FMP_USES if part in path), "other"), resp)
         resp.raise_for_status()
         return resp.json()
 

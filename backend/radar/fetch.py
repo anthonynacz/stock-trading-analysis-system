@@ -54,6 +54,7 @@ from yfinance.data import YfData
 from yfinance.exceptions import YFRateLimitError
 
 from radar.calendar_nyse import ET, phase_at, previous_sessions, session_for
+from radar import fmp_usage
 from radar.config import FMP, REFERENCE_SYMBOLS, US_EXCHANGES
 from radar.types import Bars, DailyBars, FetchReport, Quote
 from radar.universe import gics_sector, load_universe
@@ -158,8 +159,9 @@ class Transport(Protocol):
 class HttpTransport:
     """curl_cffi Chrome sessions (one per worker thread) plus yfinance for the crumb-guarded endpoints."""
 
-    def __init__(self, fmp_key: str = "") -> None:
+    def __init__(self, fmp_key: str = "", use: str = "radar scan") -> None:
         self._local = threading.local()
+        self._use = use                 # what these FMP downloads are for (radar/fmp_usage.py)
         self._fmp_key = fmp_key
 
     def __repr__(self) -> str:
@@ -236,6 +238,7 @@ class HttpTransport:
         empty body; a bad key is 401 (final); a refusal sent as HTTP 200 with an "Error Message" is mapped to 429
         when it is a rate limit (retried) and to 403 otherwise."""
         r = self._session().get(FMP_BASE + path, params=params, headers={"apikey": self._fmp_key}, timeout=timeout)
+        fmp_usage.count(self._use, r)
         if r.status_code != 200:
             return r.status_code, None
         body = r.json()

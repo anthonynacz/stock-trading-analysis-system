@@ -1037,6 +1037,29 @@ class RadarRuntime(Base):
     fast_quotes: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
+class RadarContextCache(Base):
+    """The slow parts of the radar's market context (radar/context.py): key "earnings" (the calendar of one ET day),
+    "t:<TICKER>" (its recent analyst actions and float) and "radar" (the radar's names at the last refresh)."""
+
+    __tablename__ = "radar_context_cache"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    doc: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class FmpUsage(Base):
+    """Downloads from FMP per UTC day and use, summed (radar/fmp_usage.py). Written by the backend and the radar."""
+
+    __tablename__ = "fmp_usage"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    use: Mapped[str] = mapped_column(String(32), primary_key=True)
+    requests: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    wire_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class RadarOptionMetric(Base):
     """Latest option-chain and liquidity metrics of one radar name (radar/options.py).
 

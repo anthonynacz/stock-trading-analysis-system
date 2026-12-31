@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import calendar_nyse as cal
+from . import fmp_usage
 from .config import EXTENDED, REFERENCE_SYMBOLS
 
 logger = logging.getLogger("radar.extended")
@@ -64,6 +65,7 @@ def fmp_get(path: str, params: dict | None = None) -> Any:
     key = os.environ.get("FMP_API_KEY", "")
     try:
         r = httpx.get(BASE + path, params=params or {}, headers={"apikey": key}, timeout=EXTENDED["fetch_timeout_s"])
+        fmp_usage.count("extended hours", r)
         if r.status_code != 200:
             logger.info("fmp %s: HTTP %s", path.split("/")[3], r.status_code)
             return None
