@@ -295,6 +295,11 @@ rule or the iv_daily capture changes the test's inputs: record it in the doc's c
   than holding, and cost 6 points a year in the second half of the time.
 - **Operations audit** (`services/ops_audit.py`, deploy request `ops-audit`, read-only): scheduled jobs and radar scans on
   time, alerts that arrived, page speed, host and table sizes. `SLOTS` mirrors `scheduler.py` (a test compares them).
+  First run 2026-12-29 (20 days): radar 1,504 of 1,504 scans; jobs all on time since the 2026-12-10 times (earlier days miss
+  only because the slots are the new ones); **0 of 22,924 alerts left the server** (no webhook, 17,877 were `news_spike`);
+  **`pnl_snapshot` never finished in 21 runs**: `session.rollback()` expires `user` even with `expire_on_commit=False`, so
+  `user.id` in the `except` block raises `MissingGreenlet` and hides the first error (still unknown). Same pattern in
+  `alerts.py`, `digest.py`, `retention.py`: read `user.id` before the `try`.
 - **Source audit** (`services/source_audit.py`, deploy request `source-audit`, read-only): earnings dates, ratings, insider
   trades, prices and implied vol against fixed bars, from stored rows and ~40 names asked live at Yahoo, Finnhub and FMP.
   **2026-12-25:** OK: before / after market timing 92.5%, upgrades present 100% (n 42), rec prices 100%, daily closes 100%,
