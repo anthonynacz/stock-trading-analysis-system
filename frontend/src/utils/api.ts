@@ -567,6 +567,18 @@ export const getScheduleRuns = (hours = 72) =>
 export const getScheduleUpcoming = (hours = 24) =>
   api.get<ScheduleUpcoming[]>('/schedule/upcoming', { params: { hours } }).then((r) => r.data);
 
+/** What Vela downloaded from FMP over the last 30 days (backend/radar/fmp_usage.py). */
+export interface FmpUsage {
+  limit_bytes: number;
+  since: string | null;
+  whole_window: boolean;
+  bytes: number;
+  pace_bytes: number | null;
+  uses: { use: string; requests: number; bytes: number }[];
+}
+
+export const getFmpUsage = () => api.get<FmpUsage>('/fmp-usage').then((r) => r.data);
+
 // ── Recommendation outcomes (performance) ────────────────────────────────
 
 export const getOutcomesSummary = (days = 90) =>

@@ -150,7 +150,7 @@ class BarSource:
         key = (os.environ.get("FMP_API_KEY", "") if fmp_key is None else fmp_key).strip()
         if transport is None:
             from radar.fetch import HttpTransport
-            transport = HttpTransport(fmp_key=key)
+            transport = HttpTransport(fmp_key=key, use="daily bars")
         self.tx, self.fmp_on, self.cfg = transport, bool(key), cfg
         self.fmp_pacer = Pacer(float(cfg["max_rps"]))
         self.yahoo_pacer = Pacer(1.0)

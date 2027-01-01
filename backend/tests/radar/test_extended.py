@@ -156,13 +156,13 @@ def test_store_keeps_the_latest_scan(radar_store):
     assert radar_store.get_extended() == {"schema": 1, "phase": "post", "movers": [{"ticker": "A"}]}
 
 
-def test_worker_scans_every_ten_minutes_after_hours_and_never_in_the_session(radar_store):
+def test_worker_scans_every_half_hour_after_hours_and_never_in_the_session(radar_store):
     w, clock, fake = make(radar_store, "2026-09-28T19:52:00Z")     # Mon 15:52 ET
     w.scan_extended = Options(clock)
-    run_until(w, clock, "2026-09-28T20:35:00Z")                    # 16:35 ET
+    run_until(w, clock, "2026-09-28T21:35:00Z")                    # 17:35 ET
     calls = [at(c) for c in w.scan_extended.calls]
     assert calls and all(c >= at("2026-09-28T20:00:00Z") for c in calls)                    # none before the close
-    assert len(calls) == 4 and all(b - a >= EXTENDED["interval_s"] for a, b in zip(calls, calls[1:]))   # 16:01 .. 16:31
+    assert len(calls) == 4 and all(b - a >= EXTENDED["interval_s"] for a, b in zip(calls, calls[1:]))   # 16:01 .. 17:31
     assert fake.ids[-1] == "2026-09-28T20:00:00Z"                  # the session's ticks ran as planned
 
 

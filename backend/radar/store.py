@@ -38,6 +38,7 @@ from db.models import (
     RadarEvent,
     RadarHousekeepingRun,
     RadarMemberTick,
+    RadarContextCache,
     RadarOptionHistory,
     RadarOptionMetric,
     RadarOptionShadow,
@@ -66,12 +67,13 @@ _SCAN_LOG: Table = RadarScanLog.__table__
 _OPTIONS: Table = RadarOptionMetric.__table__
 _OPTION_HISTORY: Table = RadarOptionHistory.__table__
 _OPTION_SHADOW: Table = RadarOptionShadow.__table__
+_CONTEXT: Table = RadarContextCache.__table__
 
 # Every radar table; the tests build their SQLite schema from this and schema_ready() checks it.
 RADAR_TABLES: tuple[Table, ...] = tuple(m.__table__ for m in (
     RadarSnapshot, RadarRuntime, RadarBaseline, RadarMemberTick, RadarEvent, RadarScanLog,
     RadarBackupManifest, RadarHousekeepingRun, RadarTableMetric, RadarOptionMetric, RadarOptionHistory,
-    RadarOptionShadow))
+    RadarOptionShadow, RadarContextCache))
 
 
 # ---------------------------------------------------------------- URL and value conversion
@@ -526,6 +528,25 @@ class RadarStore:
             q = q.where(_OPTIONS.c.ticker.in_(list(tickers)))
         with self.engine.connect() as conn:
             return {r.ticker: r.metrics for r in conn.execute(q) if isinstance(r.metrics, dict)}
+
+    # ------------------------------------------------------------ context cache (radar/context.py)
+
+    def load_context_cache(self, keys: list[str]) -> dict[str, tuple[float, dict]]:
+        """{key: (epoch it was stored, doc)}; missing keys are left out."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(_CONTEXT.c.key, _CONTEXT.c.updated_at, _CONTEXT.c.doc)
+                                .where(_CONTEXT.c.key.in_(keys))).all()
+        return {r.key: (_utc(r.updated_at).timestamp(), r.doc) for r in rows if isinstance(r.doc, dict)}
+
+    def put_context_cache(self, docs: dict[str, dict], at: float, keep_days: int = 7) -> None:
+        """Upsert the documents as stored at epoch `at` and prune the ones older than keep_days."""
+        when = datetime.fromtimestamp(at, timezone.utc)
+        with self.engine.begin() as conn:
+            for key, doc in docs.items():
+                stmt = self._insert(_CONTEXT).values(key=key, doc=doc, updated_at=when)
+                conn.execute(stmt.on_conflict_do_update(
+                    index_elements=["key"], set_={k: stmt.excluded[k] for k in ("doc", "updated_at")}))
+            conn.execute(delete(_CONTEXT).where(_CONTEXT.c.updated_at < when - timedelta(days=keep_days)))
 
     def load_iv_histories(self, tickers: list[str], before: date, days: int = 400) -> dict[str, list[float]]:
         """{ticker: clean daily IV30 before `before`, oldest first} from the backend's iv_daily (read-only;

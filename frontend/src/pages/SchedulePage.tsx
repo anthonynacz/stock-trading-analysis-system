@@ -8,6 +8,7 @@ import {
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { ErrorBox } from '../components/ui/feedback';
 import { usePolling } from '../hooks/usePolling';
+import FmpUsageCard from '../components/FmpUsageCard';
 
 const PHASE_LABEL: Record<string, string> = {
   discovery: 'Universe Discovery',
@@ -161,6 +162,8 @@ export default function SchedulePage() {
         </div>
 
         {error && <ErrorBox message={error} />}
+
+        <FmpUsageCard />
 
         {/* Phase filter */}
         {phases.length > 0 && (

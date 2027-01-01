@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
 from db.connection import get_db
-from db.models import AnalystRating, EarningsCalendar, OptionsSnapshot, Position, QuantDailyBar, User, UserPreferences
+from db.models import AnalystRating, EarningsCalendar, FmpUsage, OptionsSnapshot, Position, QuantDailyBar, User, UserPreferences
 from db.queries import followed_tickers
 from radar import calendar_nyse as cal
+from radar import fmp_usage
 from services import scoreboard as sb
 from services import trade_check as tc
 from services.analyst_tracker import changes_for_display
@@ -220,3 +221,12 @@ async def get_analyst_changes(ticker: str | None = None, db: AsyncSession = Depe
     rows = (await db.execute(select(AnalystRating).where(
         AnalystRating.ticker.in_(names), AnalystRating.published_at >= since))).scalars().all()
     return changes_for_display(list(rows), held)
+
+
+@router.get("/fmp-usage")
+async def get_fmp_usage(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """What Vela downloaded from FMP over the last 30 days, by use, against the plan's limit."""
+    U, today = FmpUsage, datetime.now(timezone.utc).date()
+    rows = await db.execute(select(U.day, U.use, U.requests, U.bytes, U.wire_bytes).where(
+        U.day > today - timedelta(days=fmp_usage.WINDOW_DAYS)))
+    return fmp_usage.summary([tuple(r) for r in rows], today)

@@ -18,6 +18,8 @@ PostgreSQL 16. `db/models.py` is the source of truth; Alembic owns schema migrat
 - **Writer:** `quant/store.py` only. JSON columns are JSONB on Postgres (`JSON().with_variant`), JSON on SQLite tests.
 - **Migration:** `e4a7c1d9b235` (idempotent `CREATE TABLE IF NOT EXISTS`, like the radar ones).
 
+**FMP use**: `fmp_usage` (PK `day` UTC, `use`; migration `b3f8d1c6e742`, the head): requests and bytes, added to by the backend, the radar and the studies (also by audits that ask FMP, the only thing they write), pruned after 120 days. `radar_context_cache` (`a9e3c7d2f518`): the radar's slow context.
+
 **MarketData (backend)**: `marketdata_budget` (PK `key`, one row `backend`): the on-demand menus' credit budget (`utils/marketdata_options.py`, the only writer; the radar never writes it). Same migration `a5c3e8d1f247` added `positions.price_source / price_basis / price_as_of` and `quote_source` JSON on `deep_options_analyses` and `research_results`. `options_snapshots`, `iv_daily` and `recommendations` never receive MarketData values.
 
 ## Alembic Workflow
@@ -53,7 +55,7 @@ These columns were added via `ALTER TABLE` and may need to be re-added if the da
 - `suggested_options.bid / ask / price_basis / quote_source / quote_at / earnings_date` and `positions.peak_price / peak_at` (migration `b6d1f3a8c524`, idempotent): the quote behind a suggested contract, and the best price the exit watch has seen. NULL on older rows.
 - `analyst_ratings.source` (migration `d4a7e2c91b63`): fmp / finnhub / NULL = scored, `yahoo` = shown only.
 - `options_snapshots.volume_today_share` (migration `e8b3c5d17f20`): share of the volume from contracts traded that day; NULL = not known.
-- `user_preferences.money_rules` (JSON, migration `f7c1d9e4a230`, the head): account size, option money, limits and broker fees; NULL = `services/scoreboard.py DEFAULT_RULES`. Personal: never log it.
+- `user_preferences.money_rules` (JSON, migration `f7c1d9e4a230`): account size, option money, limits and broker fees; NULL = `services/scoreboard.py DEFAULT_RULES`. Personal: never log it.
 - **All user-owned tables** — `user_id INTEGER REFERENCES users(id)` added by `_ensure_user_id_columns()` in `init_db.py` on first startup after the retrofit. Idempotent.
 
 ## Known Schema Caveats

@@ -220,7 +220,7 @@ export default function RadarPage() {
     ? `${extLabel} moves: each stock's last extended-hours trade against its close of ${fmtDayLabel(ext.ref_day)}, ` +
       'among the radar stocks and other US stocks above $2B. Ordered by option liquidity as of the last regular session, ' +
       'then by dollars traded in extended hours. A list to browse, not a signal.' +
-      (extAt !== null ? ` Prices as of ${fmtEtDay(extAt)}; refreshed every 10 minutes from 4:00 AM to the open and from the close to 8:00 PM ET.` : '') +
+      (extAt !== null ? ` Prices as of ${fmtEtDay(extAt)}; refreshed every 30 minutes from 4:00 AM to the open and from the close to 8:00 PM ET.` : '') +
       (ext.status === 'degraded' ? ' Some prices could not be read: the list may be incomplete.' : '')
     : '';
 

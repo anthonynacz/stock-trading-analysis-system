@@ -2,6 +2,11 @@
 releases, 8-K filings, analyst actions), exact earnings dates (with before/after-market timing) and the
 free float. Merged into each ticker's option-metrics document by radar.options.refresh; display only.
 
+FMP bills by size (20 GB over 30 days), so only what changes fast is read on every refresh: news, press releases and
+8-Ks. The rest comes from radar_context_cache: the earnings calendar (a megabyte) once per ET day, and a ticker's whole
+analyst history and float every CONTEXT.slow_ttl_min, or at once when it joins the radar. A failed read keeps the last
+good copy and is tried again on the next refresh; without a cache everything is read, as before.
+
 Needs FMP_API_KEY in the environment (empty: nothing is added). The key is never logged: httpx request
 logging is turned down and every error text is masked.
 """
@@ -14,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
 from . import calendar_nyse as cal
+from . import fmp_usage
 
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)      # httpx INFO lines carry the full URL with ?apikey=
@@ -28,6 +34,8 @@ CONTEXT = {
     "earnings_ahead_days": 60,
     "low_float_shares": 30_000_000,
     "max_catalysts": 3,
+    "slow_ttl_min": 60,          # analyst actions and float: re-read this often
+    "grades_kept": 20,           # newest analyst rows considered
     "workers": 6,
     "timeout_s": 10,
 }
@@ -51,7 +59,7 @@ def _mask(text: Any, key: str | None = None) -> str:
 
 
 def fmp_request(path: str, params: dict | None = None, *, key: str | None = None,
-                timeout: float | None = None) -> tuple[int | None, Any]:
+                timeout: float | None = None, use: str = "radar news") -> tuple[int | None, Any]:
     """GET an FMP endpoint: (HTTP status or None on a transport error, JSON body or None). An FMP error body
     ("Error Message" / "message") gives None. Errors are logged with the key masked. `key`: None reads
     FMP_API_KEY from the environment (the radar); the backend passes its settings value. Shared with the
@@ -62,6 +70,7 @@ def fmp_request(path: str, params: dict | None = None, *, key: str | None = None
     try:
         r = httpx.get(BASE + path, params={**(params or {}), "apikey": key},
                       timeout=CONTEXT["timeout_s"] if timeout is None else timeout)
+        fmp_usage.count(use, r)
         if r.status_code != 200:
             logger.info("fmp %s: HTTP %s", path, r.status_code)
             return r.status_code, None
@@ -184,38 +193,79 @@ def float_doc(rows: list[dict] | None, params: dict = CONTEXT) -> dict | None:
 
 # ---------------------------------------------------------------- merge into the option-metrics documents
 
-def add_context(docs: dict[str, dict], now_epoch: float, *, get: Get | None = None,
-                params: dict = CONTEXT) -> int:
+def _load_cache(store: Any, keys: list[str]) -> dict[str, tuple[float, dict]]:
+    try:
+        return store.load_context_cache(keys) if store is not None else {}
+    except Exception as e:  # noqa: BLE001 - no cache: everything is read again
+        logger.info("context cache unreadable: %s", type(e).__name__)
+        return {}
+
+
+def add_context(docs: dict[str, dict], now_epoch: float, *, get: Get | None = None, params: dict = CONTEXT,
+                store: Any = None, radar_names: set[str] | frozenset[str] = frozenset()) -> int:
     """Add catalysts, FMP earnings dates and float to `docs` ({ticker: metrics}) in place. Returns how
-    many tickers got context; 0 without an FMP key."""
+    many tickers got context; 0 without an FMP key. `store` holds the cache; `radar_names` are the names on the radar
+    now, so that one which just joined gets its analyst actions at once."""
     if not docs or (get is None and not _key()):
         return 0
     get = get or fmp_get
     now = datetime.fromtimestamp(now_epoch, timezone.utc)
     today = now.astimezone(cal.ET).date()
     syms = list(docs)
-    cal_rows = get("/api/v3/earning_calendar", {
-        "from": (today - timedelta(days=params["earnings_back_days"])).isoformat(),
-        "to": (today + timedelta(days=params["earnings_ahead_days"])).isoformat()})
-    earnings = earnings_by_symbol(cal_rows if isinstance(cal_rows, list) else [], today)
+    lst = lambda x: x if isinstance(x, list) else None  # noqa: E731
+    cache = _load_cache(store, ["earnings", "radar", *(f"t:{s}" for s in syms)])
+    save: dict[str, dict] = {}
+
+    held = cache["earnings"][1] if "earnings" in cache else {}
+    rows = held.get("rows") or []
+    if held.get("day") != today.isoformat() or not rows:
+        got = lst(get("/api/v3/earning_calendar", {
+            "from": (today - timedelta(days=params["earnings_back_days"])).isoformat(),
+            "to": (today + timedelta(days=params["earnings_ahead_days"])).isoformat()}))
+        if got:
+            rows = [[r.get("symbol"), r.get("date"), r.get("time")] for r in got if isinstance(r, dict)]
+            save["earnings"] = {"day": today.isoformat(), "rows": rows}
+    earnings = earnings_by_symbol([{"symbol": s, "date": d, "time": t} for s, d, t in rows], today)
+
     news = get("/api/v3/stock_news", {"tickers": ",".join(syms), "limit": 200})
     news = news if isinstance(news, list) else []
 
-    def per_ticker(sym: str) -> tuple[Any, Any, Any, Any]:
+    before = set((cache["radar"][1].get("names") or []) if "radar" in cache else [])
+    joined = set(radar_names) - before
+
+    def slow(sym: str) -> tuple[list | None, list | None]:
+        at, held = cache.get(f"t:{sym}") or (None, {})
+        if at is not None and sym not in joined and 0 <= now_epoch - at < params["slow_ttl_min"] * 60:
+            return held.get("grades"), held.get("float")
+        grades = lst(get("/api/v4/upgrades-downgrades", {"symbol": sym}))
+        flt = lst(get("/api/v4/shares_float", {"symbol": sym}))
+        if grades is None:
+            return held.get("grades"), flt if flt is not None else held.get("float")
+        cut = now - timedelta(days=params["grades_days"])
+        doc = {"grades": [g for g in grades[: params["grades_kept"]] if isinstance(g, dict)
+                          and (t := et_to_utc(g.get("publishedDate"))) and t >= cut],
+               "float": flt[:1] if flt is not None else held.get("float")}
+        save[f"t:{sym}"] = doc
+        return doc["grades"], doc["float"]
+
+    def per_ticker(sym: str) -> tuple[Any, ...]:
         return (get(f"/api/v3/press-releases/{sym}", {"limit": 5}),
-                get(f"/api/v3/sec_filings/{sym}", {"type": "8-K", "limit": 3}),
-                get("/api/v4/upgrades-downgrades", {"symbol": sym}),
-                get("/api/v4/shares_float", {"symbol": sym}))
+                get(f"/api/v3/sec_filings/{sym}", {"type": "8-K", "limit": 3}), *slow(sym))
 
     with ThreadPoolExecutor(max_workers=int(params["workers"])) as pool:
         per = dict(zip(syms, pool.map(per_ticker, syms)))
+    if radar_names or before:                # a name that joined but was not read now still counts as new next time
+        save["radar"] = {"names": sorted(s for s in radar_names if s not in joined or f"t:{s}" in save)}
+    if save and store is not None:
+        try:
+            store.put_context_cache(save, now_epoch)
+        except Exception as e:  # noqa: BLE001 - read again next time
+            logger.info("context cache not written: %s", type(e).__name__)
     done = 0
     for sym, doc in docs.items():
         press, filings, grades, flt = per.get(sym) or (None, None, None, None)
-        lst = lambda x: x if isinstance(x, list) else None  # noqa: E731
-        doc["catalysts"] = catalysts_for(sym, now, news, lst(press), lst(filings), lst(grades)[:20] if lst(grades) else None,
-                                         params)
-        doc["float"] = float_doc(lst(flt), params)
+        doc["catalysts"] = catalysts_for(sym, now, news, lst(press), lst(filings), grades, params)
+        doc["float"] = float_doc(flt, params)
         e = earnings.get(sym) or {}
         if e.get("next"):
             doc["earnings_date"], doc["earnings_time"] = e["next"]["date"], e["next"]["time"]

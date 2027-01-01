@@ -77,7 +77,9 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
   pack). A pack built before a field existed simply lacks it: new pack fields must default to empty and show
   up with the next morning's pack.
 - `options.py` refreshes 50 movers per scan after the radar's own names (oldest reading first), carries their
-  FMP context for 30 minutes, and keeps them out of `radar_option_history`.
+  FMP context for 30 minutes, and keeps them out of `radar_option_history`. For radar names, news, press releases and 8-Ks
+  are read on every refresh; the earnings calendar once per ET day and a name's analyst history and float hourly, or at
+  once when it joins the radar (`radar_context_cache`, `context.py`).
 - `swing`: what one at-the-money call / put costs for the first expiry 14-31 days out (one more chain request
   per ticker). `implausible_swing_sides` drops stale quotes (time value above 300% annualised volatility,
   price well under intrinsic, put-call parity off by more than 8% of the price).
@@ -182,6 +184,9 @@ CRWV did heat up and missed the next-bar confirmation by 8 cents. The Movers vie
 
 - **FMP** (primary: quotes, daily bars, movers, 1-minute history) allows about 300 requests a minute and
   production shares the key: keep experiments at 3 requests a second or less. It has no US option chains.
+  **20 GB per rolling 30 days** (reached on 2026-12-09 and 2026-12-30): normal use was ~16.5 GB, so check
+  `/api/fmp-usage` (Schedule page) before any bulk download, and estimate its size first (1-minute bars ~150 bytes each).
+  Every new FMP call site calls `fmp_usage.count(use, response)`; a test looks for it.
 - **Yahoo** serves the option chains without a MarketData token, and per ticker as the fallback: about 15
   minutes delayed, no bid/ask until about 09:46 ET and empty after hours (such readings are not stored; the
   previous row is kept). Thin contracts can carry absurd stale quotes. Extended hours always use Yahoo.

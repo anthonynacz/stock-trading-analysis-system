@@ -119,7 +119,9 @@ MOVERS: dict = {
 # Extended-hours movers (radar/extended.py): plain percentage moves of the last pre-market / after-hours trade
 # against the last regular close. Display only (the Movers view outside the regular session); FMP only.
 EXTENDED: dict = {
-    "interval_s": 600,             # one scan every 10 minutes while the market is in pre-market or after hours
+    # One scan every 30 minutes in pre-market and after hours (every 10 until 2026-12-31): a scan downloads 5-10 MB of FMP's
+    # 20 GB per 30 days (radar/fmp_usage.py).
+    "interval_s": 1800,
     "timeout_s": 120,              # hard cap on a scan (worker subprocess timeout), option metrics included
     "fetch_timeout_s": 15,
     "workers": 8,

@@ -362,7 +362,7 @@ def http_fetch() -> Callable[[str, dict], tuple[int, Any]]:
     key = os.environ.get("FMP_API_KEY", "").strip()
     if not key:
         raise ne.Stop("FMP_API_KEY is not set in this container")
-    tx = HttpTransport(fmp_key=key)                       # the key travels in a header, never in an address
+    tx = HttpTransport(fmp_key=key, use="studies")                       # the key travels in a header, never in an address
     return lambda path, params: tx.fmp(path, params, 60.0)
 
 

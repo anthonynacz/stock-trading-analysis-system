@@ -24,6 +24,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from . import fmp_usage
 from .config import LIVE
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,7 @@ def http_get(client: Any) -> Get:
     def get(url: str, timeout: float) -> tuple[int, Any]:
         try:
             r = client.get(url, timeout=timeout)
+            fmp_usage.count("fast prices", r)
         except httpx.HTTPError as e:
             logger.info("fast prices: %s", type(e).__name__)
             return 0, None
